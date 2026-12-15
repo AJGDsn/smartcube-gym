@@ -29,11 +29,11 @@ import {
   type TrainerDef,
 } from './steps.ts';
 import { locatePieceNow, nextFocusPiece, nextTwoFocusPieces, pieceDescription, placementName, slotName, targetPieceStates, type FocusPiece } from './pieces.ts';
-import { humanSolveFromState } from './human-solve.ts';
+import { humanSolveFromState, routeInFrame } from './human-solve.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from './placement.ts';
 import {
   FRAMES, cfgInFrame, faceletToModel, framedCandidates, inFrame, isTargetSolved, movesFromFrame, movesToFrame,
-  solvedFrame, solveInFrames, type Framed,
+  homeFramed, solvedFrame, solveInFrames, type Framed,
 } from './frame.ts';
 import { followTurn, renameMove, reportedTurns, startFollow, toReported, unrename, walkReported, type Follow } from './notation.ts';
 import { classifyRoute, isPairJoined, PATTERN_HOW, routeRoles, type MoveRole, type PatternName } from './patterns.ts';
@@ -108,6 +108,9 @@ function framesApply(s: StepDef | null): boolean {
 // tap-to-aim pin) is the plain candidate index, as before frames existed.
 function coachPick(s: StepDef): Framed {
   const list = framedCandidates(s.candidateMasks);
+  // Roux second block: only where the first block is home (frame.ts homeFramed).
+  const home = is123(s) && s.prereqMask ? homeFramed(state.cube, list, s.prereqMask) : -1;
+  if (home >= 0) return list[home];
   return list[state.placementIdx ?? anchorFramed(state.stepStartCube, list, canonicalIdxFor(s))] ?? list[0];
 }
 function activeMask(s: StepDef): StepDef['canonicalMask'] {
@@ -1739,18 +1742,8 @@ function idealRoute(start: Cube3x3, s: StepDef, hand: number): Move3x3[] {
 /** The same teaching route in the COACHING frame's names, from `start` re-held
  *  in that frame — what piece and pattern analysis must replay it against. */
 function coachRoute(start: Cube3x3, s: StepDef, hand: number): Move3x3[] {
-  const f = coachFrame(s);
   const mask = activeMask(s);
-  const route = humanSolveFromState(inFrame(start, f), mask, cfgInFrame(solverFor(s, mask, hand), f)) ?? [];
-  // Stop where the target is done in any of its frames. The route is planned for
-  // one placement, so a Roux block could end with a turn of its own face (L) that
-  // only spins the finished block about its axis — completion never asks for it.
-  let c = inFrame(start, f);
-  for (let k = 0; k < route.length; k++) {
-    c = applyMove(c, route[k]);
-    if (isTargetSolved(c, mask)) return route.slice(0, k + 1);
-  }
-  return route;
+  return routeInFrame(start, mask, solverFor(s, mask, hand), coachFrame(s));
 }
 // idealFromStart runs on every render and a deep 2×2×3 search costs ~130ms even
 // at pd5, so the block-step result is memoized by (step, placement, start state)

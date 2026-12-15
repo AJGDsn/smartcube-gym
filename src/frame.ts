@@ -199,3 +199,14 @@ export function frame0Candidates(candidates: readonly Cube3x3Mask[]): Framed[] {
   }
   return out;
 }
+
+/** For a step that starts with a block already built (the Roux second block): the
+ *  entry of `framed` whose frame has that block (`held`) home on `cube`, or -1 if it
+ *  is home in none of them. The step's own moves never disturb the built block, so
+ *  they can only finish the target in the frame where it is home: coaching in any
+ *  other frame asks the solver for something it can never reach. Reach alone can't
+ *  tell them apart — one turn from the end, "second block home, first block a turn
+ *  off" ties with the real position (review 2026-12-10, finding 1). */
+export function homeFramed(cube: Cube3x3, framed: readonly Framed[], held: Cube3x3Mask): number {
+  return framed.findIndex((c) => isMaskSolvedState(inFrame(cube, c.frame), held));
+}

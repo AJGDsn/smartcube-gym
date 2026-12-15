@@ -48,6 +48,7 @@ import {
   type StepSolverConfig,
 } from './engine-api.ts';
 import { rename } from './notation.ts';
+import { cfgInFrame, inFrame, isTargetSolved } from './frame.ts';
 
 // How many optimal solutions to rank over. The multi-solver returns a band of
 // lengths (optimal .. optimal+2); RANK_COUNT just needs to be wide enough to
@@ -217,4 +218,20 @@ export function humanSolveFromState(
   // Safety: the staged trail must actually reach the goal; if not, fall back.
   if (!isMaskSolvedState(applyMoves(cube, trail), mask)) return solveFromState(cube, mask, cfg);
   return trail;
+}
+
+/** The teaching route planned in coaching frame `f` (frame.ts), in that frame's
+ *  names, from `start` re-held in it. main.ts coachRoute calls this; harnesses call
+ *  it too, so they replay the app's own planning rather than a copy of it.
+ *  The route stops where the target is done in any of its frames. It is planned for
+ *  one placement, so a Roux block could end with a turn of its own face (L) that
+ *  only spins the finished block about its axis — completion never asks for it. */
+export function routeInFrame(start: Cube3x3, mask: Cube3x3Mask, cfg: StepSolverConfig, f: number): Move3x3[] {
+  const route = humanSolveFromState(inFrame(start, f), mask, cfgInFrame(cfg, f)) ?? [];
+  let c = inFrame(start, f);
+  for (let k = 0; k < route.length; k++) {
+    c = applyMoves(c, [route[k]]);
+    if (isTargetSolved(c, mask)) return route.slice(0, k + 1);
+  }
+  return route;
 }
