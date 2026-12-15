@@ -283,7 +283,10 @@ export function startFollow(base: Cube3x3, moves: readonly Move3x3[], hand: numb
  *  route move k, that move: the turns since `since` were that one move (an r that
  *  reported as L, the two halves of a slow M, R R for an R2). Mutates `f`. */
 export function followTurn(f: Follow, cur: Cube3x3): { hand: number; finished: Move3x3 | null } | null {
-  const w = walkReported(f.base, f.turns, cur);
+  // From where the cube was last seen on the route, as the walkthrough does: from
+  // the start, `L r'` read as back to move 0 — the old hold drawn, the move list
+  // and count wrong (review 2026-12-10, finding 5).
+  const w = walkReported(f.base, f.turns, cur, f.done);
   if (w.deviated) return null;
   const finished = w.done === f.done + 1 ? f.moves[w.done - 1] : null;
   f.done = w.done;

@@ -29,6 +29,12 @@
 //      tail. (Finding 4: re-planned from the middle, the two-stage route could
 //      begin by undoing the turn just made, and the coaching frame could flip, so
 //      the hints went U U' U U' … for ever.)
+//   5. "Show the route" on a first block, followed exactly in four turning styles
+//      (slice halves quick or slow, right or left half first, half turns whole or
+//      as two quarters): the picture is the cube in hand after every move, and the
+//      move list and the record grading counts are the route, move for move.
+//      (Finding 5: following took the first matching position from the start, so
+//      after `L r'` it went back, drew the old hold, and miscounted the moves.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
@@ -38,9 +44,9 @@ import {
 } from '../src/engine-api.ts';
 import { routeInFrame } from '../src/human-solve.ts';
 import { FRAMES, framedCandidates, homeFramed, isTargetSolved, movesFromFrame, type Framed } from '../src/frame.ts';
-import { ALL_FB, bothBlocks, holdFor, resolveSolver, walkTurn, type PrevTurn } from '../src/hold.ts';
+import { ALL_FB, SLICE_PAIR_MS, bothBlocks, holdFor, isSlicePair, reholdAfterSlice, resolveSolver, walkTurn, type PrevTurn } from '../src/hold.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from '../src/placement.ts';
-import { planRest, restOf, toReported, walkReported, type Plan } from '../src/notation.ts';
+import { followTurn, planRest, renameMove, restOf, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from '../src/notation.ts';
 import { rotatedFacelets, toDisplayMoves } from '../src/orient.ts';
 import { TRAINERS, type StepDef } from '../src/steps.ts';
 
@@ -361,6 +367,95 @@ for (let t = 0; t < 80; t++) {
   else check(false, `first block hint ${t}: not finished after 40 hinted moves (${hints.slice(-12).join(' ')})`);
 }
 console.log(`4. first block hint by hint: ${fbFinished} of ${fbSolves} finished, ${fbHintMoves} hinted moves; restOf ${rests} tails`);
+
+// --- 5. following Show the route ----------------------------------------------------
+/** main.ts step() in a solve, for a Roux step: the move list (movesShown), the record
+ *  grading counts (movesHeld), route following (followRoute) and the timed slice
+ *  pair (updateHandFrame). */
+class Track {
+  hand = 0; paired = -1; follow: Follow | null = null;
+  moves: Move3x3[] = []; ts: number[] = []; shown: string[] = []; held: Move3x3[] = [];
+  constructor(readonly fb: Cube3x3Mask) {}
+  name(ms: Move3x3[], hand: number) { return inHands(ms, hand, this.fb); }
+  /** assist(): a route on screen from the live cube, followed. */
+  show(cube: Cube3x3, route: Move3x3[]) { this.follow = startFollow(cube, route, this.hand, this.shown.length); }
+  turn(cube: Cube3x3, m: Move3x3, at: number) {
+    this.shown.push(this.name([m], this.hand)[0]);
+    this.held.push(renameMove(m, FRAMES[this.hand]));
+    this.moves.push(m); this.ts.push(at);
+    this.followRoute(cube);
+    this.updateHandFrame(cube);
+  }
+  followRoute(cube: Cube3x3) {
+    const f = this.follow;
+    if (!f) return;
+    const before = f.done;
+    const r = followTurn(f, cube);
+    if (!r) { this.follow = null; return; }
+    this.hand = r.hand;
+    if (f.done === before) return;
+    if (r.finished) {
+      const n = this.shown.length - f.since;
+      this.shown.splice(f.since, n, this.name([r.finished], f.hand)[0]);
+      this.held.splice(f.since, n, renameMove(r.finished, FRAMES[f.hand]));
+    }
+    this.paired = this.moves.length - 1;
+    f.since = this.shown.length;
+  }
+  updateHandFrame(cube: Cube3x3) {
+    const ms = this.moves, ts = this.ts, n = ms.length;
+    if (n < 2 || n - 2 <= this.paired || ts[n - 1] - ts[n - 2] > SLICE_PAIR_MS) return;
+    if (!isSlicePair(ms[n - 2], ms[n - 1], this.fb)) return;
+    const before = applyMoves(cube, [inv(ms[n - 1]), inv(ms[n - 2])]);
+    const r = reholdAfterSlice(before, cube, this.fb, this.hand);
+    this.hand = r.frame;
+    this.paired = n - 1;
+    if (r.slice) {
+      this.shown.splice(-2, 2, r.slice);
+      this.held.splice(-2, 2, unrename([r.slice], holdFor(this.fb))[0]);
+    }
+  }
+}
+/** The reports of one physical turn in a turning style: a slice's halves either
+ *  way round, a half turn whole or as two quarters (either direction). */
+function styled(evs: Move3x3[], leftFirst: boolean, quarters: boolean): Move3x3[] {
+  const o = evs.length === 2 && leftFirst ? [evs[1], evs[0]] : evs;
+  return quarters ? o.flatMap((m) => (m.endsWith('2') ? (rand() < 0.5 ? [m[0], m[0]] : [`${m[0]}'`, `${m[0]}'`]) : [m]) as Move3x3[]) : o;
+}
+const STYLE = ['quick, right half first', 'slow, left half first, quarters', 'quick, left half first, quarters', 'slow, right half first'];
+let follows = 0, followsOk = 0, followMoves = 0;
+for (let t = 0; t < 60; t++) {
+  const fb = ALL_FB[0];
+  const start = applyMoves(newSolved(), scramble(16));
+  const l: Live = { s: FB_BLUE, start, cube: start, hand: 0, placementIdx: null };
+  const route = hintRoute(l);
+  if (!route.length) { check(false, `follow ${t}: no route`); continue; }
+  const want = inHands(route, 0, fb);
+  for (let style = 0; style < 4; style++) {
+    const quick = style % 2 === 0, leftFirst = style === 1 || style === 2, quarters = style === 1 || style === 2;
+    let cube = start, inHand = applyMoves(start, holdFor(fb) as Move3x3[]), clock = 0, ok = true;
+    const tr = new Track(fb);
+    tr.show(cube, route);
+    for (const d of want) {
+      const next = applyMove(inHand, d);
+      const evs = styled(reported(cube, toModel(next)), leftFirst, quarters);
+      inHand = next;
+      clock += 600;
+      for (const [j, ev] of evs.entries()) { cube = applyMove(cube, ev); tr.turn(cube, ev, clock + j * (quick ? 20 : 300)); }
+      followMoves++;
+      if (ok && !pictureOk(cube, tr.hand, fb, inHand)) {
+        ok = false;
+        check(false, `follow ${t} (${STYLE[style]}): following ${want.join(' ')}, the picture is not the cube in hand after ${d}`);
+      }
+    }
+    follows++;
+    const shownOk = tr.shown.join(' ') === want.join(' '), heldOk = tr.held.join(' ') === route.join(' ');
+    if (ok && !shownOk) check(false, `follow ${t} (${STYLE[style]}): route ${want.join(' ')} listed as ${tr.shown.join(' ')}`);
+    if (ok && shownOk && !heldOk) check(false, `follow ${t} (${STYLE[style]}): route ${route.join(' ')} recorded as ${tr.held.join(' ')} (${tr.held.length} moves for ${route.length})`);
+    if (ok && shownOk && heldOk) followsOk++;
+  }
+}
+console.log(`5. following Show the route: ${followsOk} of ${follows} runs right throughout, ${followMoves} moves`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);
