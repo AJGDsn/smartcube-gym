@@ -35,6 +35,14 @@
 //      move list and the record grading counts are the route, move for move.
 //      (Finding 5: following took the first matching position from the start, so
 //      after `L r'` it went back, drew the old hold, and miscounted the moves.)
+//   6. Your own turn after a route on screen: (a) a "Next move" hint made, then a
+//      plain turn of your own on the face its hidden next move (an r) reports;
+//      (b) a second-block hint made, then a quick M of your own where its hidden
+//      next move was R; (c) "Show the route", and a quick M where it wanted an
+//      outer turn on the block's axis. The picture and the record grading replays
+//      must be the cube in hand, and the M recorded as M. (Finding 6: the whole
+//      route was followed after a one-move hint, and a turn the route had named
+//      could not pair with the next as a quick slice.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
@@ -378,7 +386,9 @@ class Track {
   constructor(readonly fb: Cube3x3Mask) {}
   name(ms: Move3x3[], hand: number) { return inHands(ms, hand, this.fb); }
   /** assist(): a route on screen from the live cube, followed. */
-  show(cube: Cube3x3, route: Move3x3[]) { this.follow = startFollow(cube, route, this.hand, this.shown.length); }
+  show(cube: Cube3x3, route: Move3x3[], kind: 'move' | 'ideal' = 'ideal') {
+    this.follow = startFollow(cube, kind === 'move' ? route.slice(0, 1) : route, this.hand, this.shown.length);
+  }
   turn(cube: Cube3x3, m: Move3x3, at: number) {
     this.shown.push(this.name([m], this.hand)[0]);
     this.held.push(renameMove(m, FRAMES[this.hand]));
@@ -389,17 +399,25 @@ class Track {
   followRoute(cube: Cube3x3) {
     const f = this.follow;
     if (!f) return;
-    const before = f.done;
+    const before = f.done, hand = this.hand;
     const r = followTurn(f, cube);
-    if (!r) { this.follow = null; return; }
+    const ms = this.moves, ts = this.ts, n = ms.length;
+    const c = f.claim;
+    const quick = !!c && c.at === n - 2 && ts[n - 1] - ts[n - 2] <= SLICE_PAIR_MS && isSlicePair(ms[n - 2], ms[n - 1], this.fb);
+    if (!r || (quick && f.done === before)) {
+      this.follow = null;
+      if (quick) { this.hand = c!.hand; this.paired = c!.paired; }
+      return;
+    }
     this.hand = r.hand;
     if (f.done === before) return;
+    const turns = this.shown.length - f.since;
+    f.claim = turns === 1 ? { at: n - 1, hand, paired: this.paired } : null;
     if (r.finished) {
-      const n = this.shown.length - f.since;
-      this.shown.splice(f.since, n, this.name([r.finished], f.hand)[0]);
-      this.held.splice(f.since, n, renameMove(r.finished, FRAMES[f.hand]));
+      this.shown.splice(f.since, turns, this.name([r.finished], f.hand)[0]);
+      this.held.splice(f.since, turns, renameMove(r.finished, FRAMES[f.hand]));
     }
-    this.paired = this.moves.length - 1;
+    this.paired = n - 1;
     f.since = this.shown.length;
   }
   updateHandFrame(cube: Cube3x3) {
@@ -456,6 +474,64 @@ for (let t = 0; t < 60; t++) {
   }
 }
 console.log(`5. following Show the route: ${followsOk} of ${follows} runs right throughout, ${followMoves} moves`);
+
+// --- 6. your own turn after a route on screen -------------------------------------------
+const OUTER_ON = (m: Move3x3) => 'UDLRFB'.includes(m[0]) && m.length <= 2;
+let ownA = 0, ownB = 0, ownC = 0, ownOk = 0;
+for (let t = 0; t < 600 && (ownA < 12 || ownB < 30 || ownC < 40); t++) {
+  const kind = t % 3; // 0: (a) first block hint, 1: (b) second block hint, 2: (c) Show the route
+  if ((kind === 0 && ownA >= 12) || (kind === 1 && ownB >= 30) || (kind === 2 && ownC >= 40)) continue;
+  const second = kind === 1;
+  const fb = second ? ALL_FB[t % 4] : ALL_FB[0];
+  const s = second ? sbStep(fb) : FB_BLUE;
+  const start = second ? withFirstBlock(fb) : applyMoves(newSolved(), scramble(16));
+  if (!start) continue;
+  const l: Live = { s, start, cube: start, hand: 0, placementIdx: null };
+  const route = hintRoute(l);
+  if (route.length < 3) continue;
+  const H = holdFor(fb);
+  // The turns you make: the route's moves in your hands, up to the point of the test.
+  let at: number, own: Move3x3;
+  const rep0 = toReported(route, 0);
+  if (kind === 0) {
+    // (a) The hidden next move is a wide turn: make the hint, then a plain turn of
+    // the face the wide turn reports on.
+    if (!'udlrfb'.includes(route[1][0])) continue;
+    at = 1;
+    own = inHands(rep0.turns[1], rep0.hands[0], fb)[0];
+  } else if (kind === 1) {
+    // (b) The hidden next move is an outer turn on the block's axis (R): a quick M instead.
+    if (!OUTER_ON(route[1]) || !'RL'.includes(inHands([route[1]], rep0.hands[0], fb)[0][0])) continue;
+    at = 1; own = 'M' as Move3x3;
+  } else {
+    // (c) Show the route; at its first outer turn on the block's axis, a quick M instead.
+    at = route.findIndex((m, i) => i > 0 && OUTER_ON(m) && 'RL'.includes(inHands([m], rep0.hands[i - 1], fb)[0][0]));
+    if (at < 0) continue;
+    own = 'M' as Move3x3;
+  }
+  const what = `${['(a) first-block hint, own turn', '(b) second-block hint, own quick M', '(c) Show the route, own quick M'][kind]} ${t}: route ${inHands(route, 0, fb).join(' ')}`;
+  if (kind === 0) ownA++; else if (kind === 1) ownB++; else ownC++;
+  let cube = start, inHand = applyMoves(start, H as Move3x3[]), clock = 0;
+  const tr = new Track(fb);
+  tr.show(cube, route, kind === 2 ? 'ideal' : 'move');
+  const want = inHands(route, 0, fb);
+  const made = [...want.slice(0, at), own];
+  for (const d of made) {
+    const next = applyMove(inHand, d);
+    const evs = reported(cube, toModel(next));
+    inHand = next;
+    clock += 600;
+    for (const [j, ev] of evs.entries()) { cube = applyMove(cube, ev); tr.turn(cube, ev, clock + j * 20); }
+  }
+  const pic = pictureOk(cube, tr.hand, fb, inHand);
+  const replay = rotatedFacelets(applyMoves(start, tr.held), H) === faceletString(inHand);
+  const named = tr.shown.join(' ') === made.join(' ');
+  check(pic, `${what}: after ${made.join(' ')} the picture is not the cube in hand`);
+  check(replay, `${what}: the record ${tr.held.join(' ')} is not what you turned (${made.join(' ')})`);
+  check(named, `${what}: you turned ${made.join(' ')}, the move list says ${tr.shown.join(' ')}`);
+  if (pic && replay && named) ownOk++;
+}
+console.log(`6. your own turn after a route: ${ownOk} of ${ownA + ownB + ownC} right ((a) ${ownA}, (b) ${ownB}, (c) ${ownC})`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);

@@ -273,6 +273,10 @@ export interface Follow {
    *  caller's list of turns made. */
   done: number;
   since: number;
+  /** The last route move finished by a single turn: that turn's index in the
+   *  caller's list, and the hand frame and pairing mark before it (main.ts
+   *  followRoute gives it back to a quick slice of yours). */
+  claim?: { at: number; hand: number; paired: number } | null;
 }
 export function startFollow(base: Cube3x3, moves: readonly Move3x3[], hand: number, since: number): Follow {
   const r = toReported(moves, hand);

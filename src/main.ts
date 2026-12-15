@@ -864,19 +864,36 @@ function step(move: Move3x3) {
  *  following; slices are then still caught by their timing (updateHandFrame). */
 function followRoute() {
   const f = state.follow;
-  if (!f || !is123(currentStep())) return;
-  const before = f.done;
+  const s = currentStep();
+  if (!f || !is123(s)) return;
+  const before = f.done, hand = state.handFrame ?? 0;
   const r = followTurn(f, state.cube);
-  if (!r) { state.follow = null; return; }
+  const ms = state.movesThisStep, ts = state.movesThisStepTs, n = ms.length;
+  // The turn before finished a route move on its own (an R where the route wanted
+  // R), but with this one, 20 ms later through the block's axis, it is a quick
+  // slice of yours — whether this turn leaves the route or only passes for the next
+  // move begun (after L, F B′ is part of an M2 = F2 B2). Give it back, so
+  // updateHandFrame can pair the two.
+  const c = f.claim;
+  const quick = !!c && c.at === n - 2 && ts[n - 1] - ts[n - 2] <= SLICE_PAIR_MS && isSlicePair(ms[n - 2], ms[n - 1], handBlock(s));
+  if (!r || (quick && f.done === before)) {
+    state.follow = null;
+    if (quick) {
+      state.handFrame = c!.hand;
+      state.slicePaired = c!.paired;
+    }
+    return;
+  }
   state.handFrame = r.hand; // the route says how the hands hold it now
   if (f.done === before) return; // part-way through a move (half an M, a quarter of R2)
+  const turns = state.movesShown.length - f.since;
+  f.claim = turns === 1 ? { at: n - 1, hand, paired: state.slicePaired } : null;
   if (r.finished) {
-    const n = state.movesShown.length - f.since;
-    state.movesShown.splice(f.since, n, dispAt([r.finished], f.hand)[0]);
-    state.movesHeld.splice(f.since, n, renameMove(r.finished, FRAMES[f.hand]));
+    state.movesShown.splice(f.since, turns, dispAt([r.finished], f.hand)[0]);
+    state.movesHeld.splice(f.since, turns, renameMove(r.finished, FRAMES[f.hand]));
   }
   // The route has named these turns: they can't open a timed slice pair.
-  state.slicePaired = state.movesThisStep.length - 1;
+  state.slicePaired = n - 1;
   f.since = state.movesShown.length;
 }
 
@@ -1981,8 +1998,12 @@ function assist(kind: 'nudge' | 'move' | 'ideal') {
     : null;
   const effective = kind === 'nudge' && !focus ? 'move' : kind;
   state.assist = { kind: effective, moves, focus, pattern, frame };
-  // Follow the route you were shown, so its r and slow M are read as it names them.
-  if (effective !== 'nudge' && is123(s)) state.follow = startFollow(state.cube, moves, state.handFrame ?? 0, state.movesShown.length);
+  // Follow the route you were shown, so its r and slow M are read as it names them —
+  // only as much as is on screen: a "Next move" shows one move, and following the
+  // hidden rest read your own next L as its r, or your quick M as its R.
+  if (effective !== 'nudge' && is123(s)) {
+    state.follow = startFollow(state.cube, effective === 'move' ? moves.slice(0, 1) : moves, state.handFrame ?? 0, state.movesShown.length);
+  }
   state.helpUsed = Math.max(state.helpUsed, effective === 'nudge' ? 1 : effective === 'move' ? 2 : 3);
   state.status =
     effective === 'nudge' ? `Hint: focus on the ${focus?.description ?? 'highlighted piece'} — pair and insert it.`
