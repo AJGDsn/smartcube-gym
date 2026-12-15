@@ -35,7 +35,7 @@ import {
   FRAMES, cfgInFrame, faceletToModel, framedCandidates, inFrame, isTargetSolved, movesFromFrame, movesToFrame,
   homeFramed, solvedFrame, solveInFrames, type Framed,
 } from './frame.ts';
-import { followTurn, renameMove, reportedTurns, startFollow, toReported, unrename, walkReported, type Follow } from './notation.ts';
+import { followTurn, planRest, renameMove, reportedTurns, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from './notation.ts';
 import { classifyRoute, isPairJoined, PATTERN_HOW, routeRoles, type MoveRole, type PatternName } from './patterns.ts';
 import { lessonSeedsFor, seedsFor } from './cases.ts';
 import { derivePhase, firstOpenLesson, lessonsFor, successCount, type LessonDef, type LessonPhase } from './lessons.ts';
@@ -279,6 +279,9 @@ interface State {
   movesHeld: Move3x3[];
   /** A route the app showed, being followed (followRoute) — null once you leave it. */
   follow: Follow | null;
+  /** The route the hints come from (continuation): kept while the cube is on it,
+   *  so "Next move" after its last move continues it rather than re-planning. */
+  plan?: Plan | null;
   placementIdx: number | null; // the framed candidate coaching aims at — see coachPick (null = the step-start pick)
   placementPinned: boolean; // user tapped a corner to aim — the pick stops second-guessing them
   solveReadyMs: number | null; // when the scramble completed — inspection runs until the first move
@@ -1855,9 +1858,21 @@ function dispAt(moves: Move3x3[], hand: number): Move3x3[] {
 function continuation(): Move3x3[] {
   const s = currentStep();
   if (!s) return [];
+  // While the cube is still on the route the last hint came from, continue it
+  // (notation.ts planRest): planned afresh from the middle, a first block's route
+  // could undo the turn just made, and the hints went back and forth for ever.
+  // Block steps only: an EO step's target can move with its provisional axis.
+  const key = `${state.trainerId}:${state.stepIndex}:${state.stepStartCube.encode()}:${state.placementPinned ? state.placementIdx : ''}`;
+  if (s.kind === 'block' && state.plan?.key === key) {
+    const rest = planRest(state.plan, state.cube);
+    if (rest) return rest;
+  }
   // Teach the method route (human-ranked / build-then-extend); scoring still
   // uses the true optimal via idealFromStart().
-  return idealRoute(state.cube, s, state.handFrame ?? 0);
+  const hand = state.handFrame ?? 0;
+  const moves = idealRoute(state.cube, s, hand);
+  state.plan = s.kind === 'block' && moves.length ? { key, base: state.cube, moves, turns: toReported(moves, hand).turns, done: 0 } : null;
+  return moves;
 }
 function idealFromStart(): number | null {
   const s = currentStep();

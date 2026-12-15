@@ -225,6 +225,41 @@ export function walkReported(
   return { done: 0, deviated: true, part: false };
 }
 
+/** The rest of a route after its first `k` moves, named for the model as it is
+ *  then (centres home): the slices among those k re-held the cube, and the moves
+ *  after them still name layers positionally. Reports exactly as the route's own
+ *  tail does (toReported). */
+export function restOf(route: readonly Move3x3[], k: number): Move3x3[] {
+  let G: Move3x3[] = [];
+  for (const m of route.slice(0, k)) {
+    const d = decompose(renameMove(m, invRots(G)));
+    G = FRAMES[frameOf([...d.rot, ...G])];
+  }
+  return rename(route.slice(k), invRots(G));
+}
+
+/** A route the app planned for its hints (main.ts state.plan): planned from `base`,
+ *  as the cube reports it (`turns`), `done` moves in when last asked. */
+export interface Plan {
+  key: string;
+  base: Cube3x3;
+  moves: Move3x3[];
+  turns: Move3x3[][];
+  done: number;
+}
+/** The rest of a hint plan from the live cube, or null when the cube is no longer
+ *  at one of its positions (or is at the end). Asking for the next move again
+ *  after making the last one must continue the same route: planned afresh from
+ *  the middle, the first block's two-stage route can begin by undoing your turn to
+ *  rebuild its square, and the coaching frame can flip, so "Next move" went back
+ *  and forth for ever (review 2026-12-10, finding 4). Updates `plan.done`. */
+export function planRest(plan: Plan, cur: Cube3x3): Move3x3[] | null {
+  const w = walkReported(plan.base, plan.turns, cur, plan.done);
+  if (w.deviated || w.part || w.done >= plan.moves.length) return null;
+  plan.done = w.done;
+  return restOf(plan.moves, w.done);
+}
+
 /** A route on screen, being followed turn by turn (main.ts state.follow). */
 export interface Follow {
   base: Cube3x3;

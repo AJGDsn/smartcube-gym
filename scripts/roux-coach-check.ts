@@ -23,6 +23,12 @@
 //      picture must stay the cube in hand and the walkthrough must finish.
 //      (Finding 2: the re-plan kept the old hold, so every move after was named
 //      for the wrong hold and the walkthrough never finished.)
+//   4. First block, "Next move" pressed turn after turn, each hint made as shown:
+//      every solve finishes within 40 hinted moves. And notation.ts restOf (the
+//      rest of a remembered route from part-way) reports exactly as the route's own
+//      tail. (Finding 4: re-planned from the middle, the two-stage route could
+//      begin by undoing the turn just made, and the coaching frame could flip, so
+//      the hints went U U' U U' … for ever.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
@@ -34,7 +40,7 @@ import { routeInFrame } from '../src/human-solve.ts';
 import { FRAMES, framedCandidates, homeFramed, isTargetSolved, movesFromFrame, type Framed } from '../src/frame.ts';
 import { ALL_FB, bothBlocks, holdFor, resolveSolver, walkTurn, type PrevTurn } from '../src/hold.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from '../src/placement.ts';
-import { partialReports, toReported, walkReported } from '../src/notation.ts';
+import { planRest, restOf, toReported, walkReported, type Plan } from '../src/notation.ts';
 import { rotatedFacelets, toDisplayMoves } from '../src/orient.ts';
 import { TRAINERS, type StepDef } from '../src/steps.ts';
 
@@ -72,7 +78,7 @@ const FB_BLUE: StepDef = { ...FB_STEP, candidateMasks: [ALL_FB[0]], canonicalMas
 
 // --- main.ts's coaching glue, replayed -------------------------------------------
 /** The live state main.ts keeps for a solve, as far as coaching reads it. */
-interface Live { s: StepDef; start: Cube3x3; cube: Cube3x3; hand: number; placementIdx: number | null }
+interface Live { s: StepDef; start: Cube3x3; cube: Cube3x3; hand: number; placementIdx: number | null; plan?: Plan | null }
 /** main.ts coachPick. */
 function coachPick(l: Live): Framed {
   const list = framedCandidates(l.s.candidateMasks);
@@ -86,7 +92,16 @@ function rePick(l: Live) {
   const list = framedCandidates(l.s.candidateMasks);
   if (list.length > 1) l.placementIdx = activeFramed(l.cube, list, l.start, canonicalIndexIn(l.s.candidateMasks, l.s.canonicalMask));
 }
-/** main.ts continuation → idealRoute → coachRoute: the hint route, named for the model. */
+/** main.ts continuation: the rest of the remembered plan while the cube is on it,
+ *  else a fresh route (remembered). */
+function continuation(l: Live): Move3x3[] {
+  const rest = l.plan && planRest(l.plan, l.cube);
+  if (rest) return rest;
+  const moves = hintRoute(l);
+  l.plan = moves.length ? { key: '', base: l.cube, moves, turns: toReported(moves, l.hand).turns, done: 0 } : null;
+  return moves;
+}
+/** main.ts idealRoute → coachRoute: a fresh route from the live cube, named for the model. */
 function hintRoute(l: Live): Move3x3[] {
   const p = coachPick(l);
   const cfg = resolveSolver(l.s.solver, l.s.prereqMask ?? p.mask, l.hand);
@@ -142,7 +157,7 @@ for (let t = 0; t < 40; t++) {
   let inHand = applyMoves(start, holdFor(fb) as Move3x3[]);
   let done = false;
   for (let k = 0; k < 30 && !done; k++) {
-    const route = hintRoute(l);
+    const route = continuation(l);
     if (!route.length) {
       sbGaveUp++;
       check(false, `second block (${t}): "Nothing to suggest" after ${k} hinted moves, frame ${coachPick(l).frame}, hand ${l.hand}`);
@@ -301,6 +316,51 @@ for (let t = 0; t < 96; t++) {
   else check(false, `${what}: not finished after 40 turns`);
 }
 console.log(`3. walk it through, gone wrong: ${walksDone} of ${walks} finished (${wrongWay} slices/wide turns the wrong way, ${ownSlices} own quick M), ${walkTurns} turns`);
+
+// --- 4. first block, hint by hint ----------------------------------------------------
+// (a) restOf: the rest of a route from part-way reports exactly as its tail.
+let rests = 0;
+for (let t = 0; t < 300; t++) {
+  const route: Move3x3[] = [];
+  while (route.length < 10) route.push(ROUTE_MOVES[(rand() * ROUTE_MOVES.length) | 0]);
+  const hand = (rand() * 24) | 0;
+  const full = toReported(route, hand);
+  for (let k = 1; k < route.length; k++) {
+    const tail = toReported(restOf(route, k), full.hands[k - 1]);
+    rests++;
+    check(JSON.stringify(tail.turns) === JSON.stringify(full.turns.slice(k)) && tail.hands.join() === full.hands.slice(k).join(),
+      `restOf(${route.join(' ')}, ${k}) = ${restOf(route, k).join(' ')} does not report as the route's tail`);
+  }
+}
+// (b) "Next move" each turn, made as shown (main.ts assist → continuation; the
+// hint's move is followed, so its r and slow M are read as it names them).
+let fbSolves = 0, fbFinished = 0, fbHintMoves = 0;
+for (let t = 0; t < 80; t++) {
+  const fb = ALL_FB[0];
+  const start = applyMoves(newSolved(), scramble(16));
+  const l: Live = { s: FB_BLUE, start, cube: start, hand: 0, placementIdx: null };
+  let inHand = applyMoves(start, holdFor(fb) as Move3x3[]);
+  const hints: string[] = [];
+  let done = false;
+  fbSolves++;
+  for (let k = 0; k < 40 && !done; k++) {
+    const route = continuation(l);
+    if (!route.length) { check(false, `first block hint ${t}: "Nothing to suggest" after ${hints.join(' ')}`); break; }
+    const d = inHands([route[0]], l.hand, fb)[0];
+    hints.push(d);
+    const rep = toReported([route[0]], l.hand);
+    inHand = applyMove(inHand, d);
+    for (const ev of rep.turns[0]) l.cube = applyMove(l.cube, ev);
+    l.hand = rep.hands[0];
+    fbHintMoves++;
+    check(pictureOk(l.cube, l.hand, fb, inHand), `first block hint ${t}: after ${d} the picture is not the cube in hand`);
+    rePick(l);
+    done = isTargetSolved(l.cube, FB_BLUE.canonicalMask);
+  }
+  if (done) fbFinished++;
+  else check(false, `first block hint ${t}: not finished after 40 hinted moves (${hints.slice(-12).join(' ')})`);
+}
+console.log(`4. first block hint by hint: ${fbFinished} of ${fbSolves} finished, ${fbHintMoves} hinted moves; restOf ${rests} tails`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);
