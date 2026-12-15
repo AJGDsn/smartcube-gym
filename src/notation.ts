@@ -260,6 +260,28 @@ export function planRest(plan: Plan, cur: Cube3x3): Move3x3[] | null {
   return restOf(plan.moves, w.done);
 }
 
+/** A route with every stretch of two or more moves that only turns the whole cube
+ *  over taken out (`L r'`, `L2 r2`, `L r L2`): the moves after such a stretch do,
+ *  on the cube as it was, what they did on the turned cube (renamed through the
+ *  turn). Same pieces in the same places relative to each other, the cube only held
+ *  differently — a planner searching one frame sometimes paid two moves to turn the
+ *  cube rather than build the block the other way round (review 2026-12-10,
+ *  finding 8). The caller checks the target is still reached. */
+export function dropRotations(route: readonly Move3x3[]): Move3x3[] {
+  let out = [...route];
+  for (let i = 0; i < out.length; i++) {
+    for (let j = out.length; j >= i + 2; j--) {
+      const f = FRAME_BY_PERM.get(permKey(out.slice(i, j)));
+      if (f === undefined) continue;
+      // out = A · R · B with R a turn of the whole cube: A R B = A (R B R⁻¹) R.
+      out = [...out.slice(0, i), ...unrename(out.slice(j), FRAMES[f])];
+      i = -1; // a stretch can now span the seam: look again from the start
+      break;
+    }
+  }
+  return out;
+}
+
 /** A route on screen, being followed turn by turn (main.ts state.follow). */
 export interface Follow {
   base: Cube3x3;

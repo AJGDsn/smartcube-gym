@@ -49,6 +49,10 @@
 //      shortest solve must be the same as over every frame. (Finding 7: tables
 //      were built for all four frames, three of which can never hold an answer —
 //      about 47 MB each per first block, kept until the page closes.)
+//   8. First-block routes ("Show the route" from 300 scrambles) contain no stretch
+//      of two or more moves that only turns the whole cube over, and still build
+//      the block. (Finding 8: `L r'`, `L r L2` and the like — wasted moves, counted,
+//      and the trigger of findings 3 and 5.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
@@ -579,6 +583,26 @@ for (const c of compare) {
   check(c.len !== undefined && all?.moves.length === c.len, `second block: ideal ${c.len} vs ${all?.moves.length} over every frame`);
 }
 console.log(`7. second-block tables: at most ${tablesPerBlock} per first block over ${sbIdeals} ideals and their hints (${Date.now() - t0} ms)`);
+
+// --- 8. no whole-cube turns inside a route ----------------------------------------------
+/** Oracle: a move sequence only turns the whole cube over when a solved cube after
+ *  it is the solved cube turned by one of the 24 rotations (engine-applied). */
+const TURNED = new Set(FRAMES.map((r) => faceletString(applyMoves(newSolved(), r))));
+const onlyTurnsCube = (ms: Move3x3[]) => TURNED.has(faceletString(applyMoves(newSolved(), ms)));
+let fbRoutes = 0, wasteful = 0;
+for (let t = 0; t < 300; t++) {
+  const start = applyMoves(newSolved(), scramble(16));
+  const l: Live = { s: FB_BLUE, start, cube: start, hand: 0, placementIdx: null };
+  const route = hintRoute(l);
+  fbRoutes++;
+  check(route.length > 0 && isTargetSolved(applyMoves(start, route), FB_BLUE.canonicalMask), `first-block route ${route.join(' ')} does not build the block`);
+  let bad = '';
+  for (let i = 0; i < route.length && !bad; i++) for (let j = i + 2; j <= route.length && !bad; j++) {
+    if (onlyTurnsCube(route.slice(i, j))) bad = route.slice(i, j).join(' ');
+  }
+  if (bad) { wasteful++; check(false, `first-block route ${inHands(route, 0, ALL_FB[0]).join(' ')}: \`${bad}\` (model names) only turns the cube over`); }
+}
+console.log(`8. first-block routes: ${wasteful} of ${fbRoutes} with a whole-cube-turn stretch`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);
