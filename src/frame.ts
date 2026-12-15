@@ -149,13 +149,15 @@ export function isTargetSolved(cube: Cube3x3, mask: Cube3x3Mask): boolean {
  *  the best so far. The search is iterative deepening, so a failed search to a
  *  low limit is cheap, while an unbounded one runs to the step's full depth: for
  *  the 24 side 1×2×3s × 4 frames that was 4 s of planning verdict on the main
- *  thread, and the bound brings it back near the single-frame cost. */
+ *  thread, and the bound brings it back near the single-frame cost.
+ *
+ *  `frames` narrows the search (homeFrames: a step with a block already built). */
 export function solveInFrames(
-  start: Cube3x3, mask: Cube3x3Mask, cfg: StepSolverConfig, below = Infinity,
+  start: Cube3x3, mask: Cube3x3Mask, cfg: StepSolverConfig, below = Infinity, frames: readonly number[] = framesFor(mask),
 ): { moves: Move3x3[]; frame: number } | null {
   let best: { moves: Move3x3[]; frame: number } | null = null;
   let limit = Math.min(cfg.depthLimit, below - 1);
-  for (const f of framesFor(mask)) {
+  for (const f of frames) {
     if (limit < 0) break;
     const fc = cfgInFrame(cfg, f);
     const moves = solveFromState(inFrame(start, f), mask, limit === cfg.depthLimit ? fc : { ...fc, depthLimit: limit });
@@ -209,4 +211,16 @@ export function frame0Candidates(candidates: readonly Cube3x3Mask[]): Framed[] {
  *  off" ties with the real position (review 2026-12-10, finding 1). */
 export function homeFramed(cube: Cube3x3, framed: readonly Framed[], held: Cube3x3Mask): number {
   return framed.findIndex((c) => isMaskSolvedState(inFrame(cube, c.frame), held));
+}
+
+/** The frames of `mask` in which `held` — a block the step starts with built — is
+ *  home on `cube`; all of the mask's frames if it is home in none. The step's own
+ *  moves never move that block, so only these frames can hold a solve, and a search
+ *  in the others builds a solver table for nothing: for the Roux second block about
+ *  47 MB each per first block, kept until the page closes (review 2026-12-10,
+ *  finding 7). */
+export function homeFrames(cube: Cube3x3, mask: Cube3x3Mask, held: Cube3x3Mask): readonly number[] {
+  const all = framesFor(mask);
+  const home = all.filter((f) => isMaskSolvedState(inFrame(cube, f), held));
+  return home.length ? home : all;
 }

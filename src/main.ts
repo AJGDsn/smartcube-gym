@@ -33,7 +33,7 @@ import { humanSolveFromState, routeInFrame } from './human-solve.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from './placement.ts';
 import {
   FRAMES, cfgInFrame, faceletToModel, framedCandidates, inFrame, isTargetSolved, movesFromFrame, movesToFrame,
-  homeFramed, solvedFrame, solveInFrames, type Framed,
+  homeFramed, homeFrames, solvedFrame, solveInFrames, type Framed,
 } from './frame.ts';
 import { followTurn, planRest, renameMove, reportedTurns, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from './notation.ts';
 import { classifyRoute, isPairJoined, PATTERN_HOW, routeRoles, type MoveRole, type PatternName } from './patterns.ts';
@@ -432,6 +432,11 @@ function handBlock(s: StepDef) {
  *  pass through. */
 function solverFor(s: StepDef, mask: Cube3x3Mask, hand = 0): StepSolverConfig {
   return s.solver.heldMoves ? resolveSolver(s.solver, s.prereqMask ?? mask, hand) : s.solver;
+}
+/** The frames a whole-solve search from `start` looks in: for a Roux step with a
+ *  block already built, only where that block is home (frame.ts homeFrames). */
+function searchFrames(s: StepDef, start: Cube3x3, mask: Cube3x3Mask): readonly number[] | undefined {
+  return is123(s) && s.prereqMask ? homeFrames(start, mask, s.prereqMask) : undefined;
 }
 /** Re-hold after a timed slice pair through the block's axis (hold.ts: a physical
  *  M lands as two outer turns milliseconds apart). Only solve moves count: the
@@ -1093,7 +1098,7 @@ function checkStepCompletion() {
     // the model's names. In frame 0 all of this is exactly the old computation.
     const done = solvedStepMask(s);
     const solvedMask = done?.mask ?? s.canonicalMask;
-    const framed = isBlockEo(s) || isFreeEo(s) ? null : solveInFrames(state.stepStartCube, solvedMask, solverFor(s, solvedMask));
+    const framed = isBlockEo(s) || isFreeEo(s) ? null : solveInFrames(state.stepStartCube, solvedMask, solverFor(s, solvedMask), Infinity, searchFrames(s, state.stepStartCube, solvedMask));
     const gf = framed?.frame ?? 0;
     const gStart = inFrame(state.stepStartCube, gf);
     const optimalArr = isBlockEo(s)
@@ -1140,7 +1145,7 @@ function checkStepCompletion() {
       let bestLen = optimalArr.length;
       let bestIdx = -1;
       for (let i = 0; i < s.candidateMasks.length; i++) {
-        const l = solveInFrames(state.stepStartCube, s.candidateMasks[i], solverFor(s, s.candidateMasks[i]), bestLen)?.moves.length;
+        const l = solveInFrames(state.stepStartCube, s.candidateMasks[i], solverFor(s, s.candidateMasks[i]), bestLen, searchFrames(s, state.stepStartCube, s.candidateMasks[i]))?.moves.length;
         if (l != null) { bestLen = l; bestIdx = i; }
       }
       state.lastResult.rank = {
@@ -1797,7 +1802,7 @@ function idealLen(start: Cube3x3, s: StepDef): number | null {
   const key = `${s.id}:${s.candidateMasks.indexOf(mask)}:${start.encode()}`;
   if (idealMemo?.key !== key) {
     // Shortest over the target's frames — the same measure grading uses.
-    idealMemo = { key, len: solveInFrames(start, mask, solverFor(s, mask))?.moves.length ?? null };
+    idealMemo = { key, len: solveInFrames(start, mask, solverFor(s, mask), Infinity, searchFrames(s, start, mask))?.moves.length ?? null };
   }
   return idealMemo.len;
 }

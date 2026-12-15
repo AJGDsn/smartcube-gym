@@ -136,6 +136,12 @@ function maskKey(mask: Cube3x3Mask, cfg: StepSolverConfig): string {
   return `${mask.solvedFaceletIndices.join(',')}|${mask.eoFaceletIndices?.join(',') ?? ''}@${cfg.pruningDepth}#${[...cfg.moveSet].sort().join(' ')}`;
 }
 
+/** How many pruning tables have been built (and are kept) — for harnesses
+ *  measuring what a drill costs in memory (scripts/roux-coach-check.ts). */
+export function solverTableCount(): number {
+  return tableCache.size;
+}
+
 function getTable(mask: Cube3x3Mask, cfg: StepSolverConfig): PruningTable {
   const key = maskKey(mask, cfg);
   let t = tableCache.get(key);

@@ -43,15 +43,21 @@
 //      must be the cube in hand, and the M recorded as M. (Finding 6: the whole
 //      route was followed after a one-move hint, and a turn the route had named
 //      could not pair with the next as a quick slice.)
+//   7. Second block, four first blocks (the "Any left" rung), each served a few
+//      times: the ideal count and grading search (main.ts idealLen / grading) and
+//      a few hints must build at most two solver tables per first block, and the
+//      shortest solve must be the same as over every frame. (Finding 7: tables
+//      were built for all four frames, three of which can never hold an answer —
+//      about 47 MB each per first block, kept until the page closes.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
 import {
-  applyMove, applyMoves, faceletString, newSolved, solveFromState,
+  applyMove, applyMoves, faceletString, newSolved, solveFromState, solverTableCount,
   type Cube3x3, type Cube3x3Mask, type Move3x3, type RotationMove,
 } from '../src/engine-api.ts';
 import { routeInFrame } from '../src/human-solve.ts';
-import { FRAMES, framedCandidates, homeFramed, isTargetSolved, movesFromFrame, type Framed } from '../src/frame.ts';
+import { FRAMES, framedCandidates, homeFramed, homeFrames, isTargetSolved, movesFromFrame, solveInFrames, type Framed } from '../src/frame.ts';
 import { ALL_FB, SLICE_PAIR_MS, bothBlocks, holdFor, isSlicePair, reholdAfterSlice, resolveSolver, walkTurn, type PrevTurn } from '../src/hold.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from '../src/placement.ts';
 import { followTurn, planRest, renameMove, restOf, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from '../src/notation.ts';
@@ -532,6 +538,47 @@ for (let t = 0; t < 600 && (ownA < 12 || ownB < 30 || ownC < 40); t++) {
   if (pic && replay && named) ownOk++;
 }
 console.log(`6. your own turn after a route: ${ownOk} of ${ownA + ownB + ownC} right ((a) ${ownA}, (b) ${ownB}, (c) ${ownC})`);
+
+// --- 7. second-block solver tables -----------------------------------------------------
+/** main.ts searchFrames: the frames a step's whole-solve searches look in. */
+const searchFrames = (s: StepDef, start: Cube3x3, mask: Cube3x3Mask): readonly number[] | undefined =>
+  s.prereqMask ? homeFrames(start, mask, s.prereqMask) : undefined;
+let tablesPerBlock = 0, sbIdeals = 0;
+const compare: { start: Cube3x3; s: StepDef; fb: Cube3x3Mask; len: number | undefined }[] = [];
+const t0 = Date.now();
+for (const fb of ALL_FB.slice(4, 8)) { // blocks no earlier section has built tables for
+  const before = solverTableCount();
+  const s = sbStep(fb);
+  for (let rep = 0; rep < 3; rep++) {
+    const start = withFirstBlock(fb);
+    if (!start) continue;
+    const mask = s.canonicalMask;
+    const cfg = resolveSolver(s.solver, fb, 0);
+    const got = solveInFrames(start, mask, cfg, Infinity, searchFrames(s, start, mask));
+    sbIdeals++;
+    if (rep === 0) compare.push({ start, s, fb, len: got?.moves.length });
+    // A few hints, as section 1 makes them.
+    const l: Live = { s, start, cube: start, hand: 0, placementIdx: null };
+    for (let k = 0; k < 4; k++) {
+      const route = continuation(l);
+      if (!route.length) break;
+      const r = toReported([route[0]], l.hand);
+      for (const ev of r.turns[0]) l.cube = applyMove(l.cube, ev);
+      l.hand = r.hands[0];
+      rePick(l);
+    }
+  }
+  const n = solverTableCount() - before;
+  tablesPerBlock = Math.max(tablesPerBlock, n);
+  check(n <= 2, `second block: ${n} solver tables built for one first block`);
+}
+// The same shortest solve as a search over every frame (run after counting: it
+// builds the tables the fix avoids).
+for (const c of compare) {
+  const all = solveInFrames(c.start, c.s.canonicalMask, resolveSolver(c.s.solver, c.fb, 0));
+  check(c.len !== undefined && all?.moves.length === c.len, `second block: ideal ${c.len} vs ${all?.moves.length} over every frame`);
+}
+console.log(`7. second-block tables: at most ${tablesPerBlock} per first block over ${sbIdeals} ideals and their hints (${Date.now() - t0} ms)`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);
