@@ -330,6 +330,8 @@ interface State {
     hand: number;
     turns: Move3x3[][];
     hands: number[];
+    /** Route moves done so far: where the walk looks for the cube first. */
+    done: number;
     seg?: { name: PatternName | null; from: number; to: number }[];
     roles?: MoveRole[];
     rebased?: boolean;
@@ -901,8 +903,9 @@ function afterLearnMove() {
   // it the wrong face OR the wrong direction on the right face — re-plan from here
   // so the moves on screen lead home from where the cube actually is.
   const learn = state.learn!;
-  const walk = walkReported(learn.base, learn.turns, state.cube);
+  const walk = walkReported(learn.base, learn.turns, state.cube, learn.done);
   if (walk.deviated) { rebaseWalkthrough(s); return; }
+  learn.done = walk.done;
   // The route's own slices and wide turns re-hold the picture as you make them.
   state.handFrame = walk.done ? learn.hands[walk.done - 1] : learn.hand;
 }
@@ -1510,7 +1513,7 @@ function makeLearnState(base: Cube3x3, s: StepDef, rebased: boolean): NonNullabl
   }
   const hand = state.handFrame ?? 0;
   const rep = toReported(ideal, hand);
-  return { moves: ideal, base, baseLen: state.history.length, hand, turns: rep.turns, hands: rep.hands, seg, roles, rebased };
+  return { moves: ideal, base, baseLen: state.history.length, hand, turns: rep.turns, hands: rep.hands, done: 0, seg, roles, rebased };
 }
 
 // Start the guided ideal replay. Assumes the cube has physically returned to the
@@ -3181,7 +3184,7 @@ function buildLearnPane(right: HTMLElement, s: StepDef) {
   // Progress by cube state through the route as the cube reports it, so a slice
   // counts as the one move it is (matching reported turns to route tokens by face
   // can't: an M is two reported faces, an r a different face altogether).
-  const walk = walkReported(learn.base, learn.turns, state.cube);
+  const walk = walkReported(learn.base, learn.turns, state.cube, learn.done);
   const done = walk.done, errorIndex = walk.deviated ? walk.done : -1;
   // Named in the hold the route was planned in: the hands never re-hold, so its
   // names don't change when one of its slices re-holds the picture.

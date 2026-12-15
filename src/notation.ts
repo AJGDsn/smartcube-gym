@@ -196,19 +196,32 @@ export function partialReports(turns: readonly Move3x3[]): Move3x3[][] {
  *  toReported): the live cube matching the state after k route moves means k are
  *  done. Matching none is off the route — EXCEPT part-way through one move, still
  *  on the way rather than off it (partialReports: a quarter of a half turn, one
- *  half of a slice), which counts as the moves before it. */
-export function walkReported(base: Cube3x3, turns: readonly Move3x3[][], cur: Cube3x3): { done: number; deviated: boolean } {
+ *  half of a slice), which counts as the moves before it (`part`).
+ *
+ *  `from` is where the cube was last seen (moves done). The search starts there and
+ *  goes forward, then back: a route can pass through a position that looks like an
+ *  earlier one — `L r'` and `L2 r2` only turn the whole cube over, and after `L2 r`
+ *  (r reports as L) the cube looks half-way through the L2 — and the first match
+ *  from the start would send you back to it, for ever (review 2026-12-10, finding 3). */
+export function walkReported(
+  base: Cube3x3, turns: readonly Move3x3[][], cur: Cube3x3, from = 0,
+): { done: number; deviated: boolean; part: boolean } {
   const target = cur.encode();
-  let c = base;
-  if (c.encode() === target) return { done: 0, deviated: false };
-  for (let k = 0; k < turns.length; k++) {
-    for (const p of partialReports(turns[k])) {
-      if (c.clone().applyMoves(p).encode() === target) return { done: k, deviated: false };
-    }
-    c = c.clone().applyMoves(turns[k]);
-    if (c.encode() === target) return { done: k + 1, deviated: false };
+  const n = turns.length;
+  const at: Cube3x3[] = [base];
+  for (let k = 0; k < n; k++) at.push(at[k].clone().applyMoves(turns[k]));
+  const exact = (j: number) => at[j].encode() === target;
+  const mid = (j: number) => partialReports(turns[j]).some((p) => at[j].clone().applyMoves(p).encode() === target);
+  const start = Math.min(Math.max(from, 0), n);
+  for (let j = start; j <= n; j++) {
+    if (exact(j)) return { done: j, deviated: false, part: false };
+    if (j < n && mid(j)) return { done: j, deviated: false, part: true };
   }
-  return { done: 0, deviated: true };
+  for (let j = start - 1; j >= 0; j--) {
+    if (mid(j)) return { done: j, deviated: false, part: true };
+    if (exact(j)) return { done: j, deviated: false, part: false };
+  }
+  return { done: 0, deviated: true, part: false };
 }
 
 /** A route on screen, being followed turn by turn (main.ts state.follow). */

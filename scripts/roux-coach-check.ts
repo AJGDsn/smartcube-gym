@@ -11,6 +11,12 @@
 //      every solve gets a hint at every turn and finishes. (Review finding 1: the
 //      coaching frame tied with one in which the first block is not home, and
 //      R r U M can never finish there — "Nothing to suggest" on the last turn.)
+//   2. Walking a route turn by turn (Walk it through, Show the route): routes with
+//      the shapes that pass through an earlier-looking position — `L r'`, `L2 r2`,
+//      `L2 r`, `L r L2` — are walked forward one reported turn at a time, and 100
+//      first-block walkthroughs followed exactly as the pane says must all finish.
+//      (Finding 3: the walk took the first matching position from the start, went
+//      back to it, and asked for the same moves for ever.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
@@ -22,7 +28,7 @@ import { routeInFrame } from '../src/human-solve.ts';
 import { FRAMES, framedCandidates, homeFramed, isTargetSolved, movesFromFrame, type Framed } from '../src/frame.ts';
 import { ALL_FB, bothBlocks, holdFor, resolveSolver } from '../src/hold.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from '../src/placement.ts';
-import { toReported } from '../src/notation.ts';
+import { partialReports, toReported, walkReported } from '../src/notation.ts';
 import { rotatedFacelets, toDisplayMoves } from '../src/orient.ts';
 import { TRAINERS, type StepDef } from '../src/steps.ts';
 
@@ -39,6 +45,7 @@ const scramble = (n: number): Move3x3[] => {
   return o as Move3x3[];
 };
 const FB_CFG = { moveSet: TURNS, pruningDepth: 4, depthLimit: 16 };
+const inv = (m: Move3x3) => (m.endsWith('2') ? m : m.endsWith("'") ? m[0] : `${m}'`) as Move3x3;
 
 // --- the steps, as main.ts withRung derives them ---------------------------------
 const SB_BASE = TRAINERS.find((t) => t.id === 'b123R')!.steps[0];
@@ -52,6 +59,10 @@ function sbStep(fb: Cube3x3Mask): StepDef {
   }
   return d;
 }
+
+const FB_STEP = TRAINERS.find((t) => t.id === 'b123L')!.steps[0];
+/** main.ts withRung on the default rung: the first block, white-bottom / blue-left. */
+const FB_BLUE: StepDef = { ...FB_STEP, candidateMasks: [ALL_FB[0]], canonicalMask: ALL_FB[0] };
 
 // --- main.ts's coaching glue, replayed -------------------------------------------
 /** The live state main.ts keeps for a solve, as far as coaching reads it. */
@@ -87,6 +98,18 @@ function toModel(physical: Cube3x3): Cube3x3 {
     if (CENTRES.every((i) => f[i] === SOLVED[i])) return c;
   }
   throw new Error('no rotation brings the centres home');
+}
+/** The outer turns the smart cube reports for one physical turn (one, or an
+ *  opposite-face pair for a slice), read off the two models — not the app's own
+ *  translation. */
+function reported(prev: Cube3x3, next: Cube3x3): Move3x3[] {
+  const want = next.encode();
+  for (const t of TURNS) if (applyMove(prev, t).encode() === want) return [t];
+  for (const a of TURNS) for (const b of TURNS) {
+    if (a[0] === b[0]) continue;
+    if (applyMove(applyMove(prev, a), b).encode() === want) return [a, b];
+  }
+  throw new Error('no reported turns match');
 }
 /** A first block built from a random scramble (the second-block drill's start). */
 function withFirstBlock(fb: Cube3x3Mask): Cube3x3 | null {
@@ -133,6 +156,86 @@ for (let t = 0; t < 40; t++) {
   else if (sbGaveUp === 0) check(false, `second block (${t}): not finished after 30 hinted moves`);
 }
 console.log(`1. second block hint by hint: ${sbSolves} finished, ${sbGaveUp} gave up, ${sbHints} hints`);
+
+// --- 2. walking a route forward ----------------------------------------------------
+// (a) The walk itself: model-named routes with the troublesome shapes forced in,
+// fed one reported turn at a time (half turns sometimes as two quarters, either way
+// round). After each whole route move the walk must be exactly there; part-way, at
+// the move before.
+const ROUTE_MOVES = ['U', 'D', 'F', 'B', 'R', 'L', 'M', 'r'].flatMap((f) => SUF.map((x) => f + x)) as Move3x3[];
+const SHAPES = [['L', "r'"], ['L2', 'r2'], ['L2', 'r'], ['L', 'r', 'L2'], ["L'", 'r'], ['R', "l'"]] as Move3x3[][];
+let walkRoutes = 0, walkSteps = 0;
+for (let t = 0; t < 400; t++) {
+  const route: Move3x3[] = [];
+  while (route.length < 10) route.push(ROUTE_MOVES[(rand() * ROUTE_MOVES.length) | 0]);
+  route.splice((rand() * 8) | 0, 0, ...SHAPES[t % SHAPES.length]);
+  const hand = t % 3 ? 0 : (rand() * 24) | 0;
+  const base = applyMoves(newSolved(), scramble(12));
+  const rep = toReported(route, hand);
+  let cube = base, done = 0, ok = true;
+  rep.turns.forEach((turns, i) => {
+    // The reports of one route move, in the cube's own order: a half turn may come as two quarters.
+    const evs: Move3x3[] = turns.flatMap((m) => (m.endsWith('2') && rand() < 0.5 ? (rand() < 0.5 ? [m[0], m[0]] : [`${m[0]}'`, `${m[0]}'`]) : [m]) as Move3x3[]);
+    evs.forEach((ev, j) => {
+      cube = applyMove(cube, ev);
+      const w = walkReported(base, rep.turns, cube, done);
+      const last = j === evs.length - 1;
+      walkSteps++;
+      if (ok && (w.deviated || w.done !== (last ? i + 1 : i))) {
+        ok = false;
+        check(false, `walk ${route.join(' ')}: after ${ev} (move ${i + 1}, ${route[i]}) the walk says ${w.deviated ? 'off the route' : `${w.done} done`}`);
+      }
+      if (!w.deviated) done = w.done;
+    });
+  });
+  walkRoutes++;
+}
+// (b) First-block walkthroughs, the pane followed exactly (main.ts afterLearnMove).
+/** main.ts state.learn. */
+interface Learn { base: Cube3x3; moves: Move3x3[]; hand: number; turns: Move3x3[][]; hands: number[]; done: number }
+/** main.ts makeLearnState: the route from the live cube, in the hand held now. */
+function makeLearn(l: Live): Learn | null {
+  const moves = hintRoute(l);
+  if (!moves.length) return null;
+  const rep = toReported(moves, l.hand);
+  return { base: l.cube, moves, hand: l.hand, turns: rep.turns, hands: rep.hands, done: 0 };
+}
+/** main.ts afterLearnMove, after one reported turn (status/annotations left out). */
+function afterLearnTurn(l: Live, learn: Learn): Learn {
+  const w = walkReported(learn.base, learn.turns, l.cube, learn.done);
+  if (w.deviated) return makeLearn(l) ?? learn;
+  learn.done = w.done;
+  l.hand = w.done ? learn.hands[w.done - 1] : learn.hand;
+  return learn;
+}
+let fbWalks = 0, fbWalksDone = 0, fbRebases = 0;
+for (let t = 0; t < 100; t++) {
+  const fb = ALL_FB[0];
+  const start = applyMoves(newSolved(), scramble(16));
+  const l: Live = { s: FB_BLUE, start, cube: start, hand: 0, placementIdx: null };
+  let learn = makeLearn(l);
+  if (!learn) { check(false, `first-block walk ${t}: no route`); continue; }
+  fbWalks++;
+  const shown = learn.moves.join(' ');
+  let inHand = applyMoves(start, holdFor(fb) as Move3x3[]);
+  let finished = false;
+  for (let k = 0; k < 40 && !finished; k++) {
+    const d = inHands([learn.moves[learn.done]], learn.hand, fb)[0];
+    const next = applyMove(inHand, d);
+    const evs = reported(l.cube, toModel(next));
+    inHand = next;
+    for (const ev of evs) {
+      const was: Learn = learn;
+      l.cube = applyMove(l.cube, ev);
+      learn = afterLearnTurn(l, learn);
+      if (learn !== was) fbRebases++;
+    }
+    finished = isTargetSolved(l.cube, FB_BLUE.canonicalMask);
+  }
+  if (finished) fbWalksDone++;
+  else check(false, `first-block walk ${t}: following ${shown} exactly never finishes`);
+}
+console.log(`2. walking routes: ${walkRoutes} routes (${walkSteps} reported turns); first-block walkthroughs ${fbWalksDone} of ${fbWalks} finished, ${fbRebases} re-plans`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);
