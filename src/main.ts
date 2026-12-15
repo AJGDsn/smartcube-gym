@@ -35,7 +35,7 @@ import {
   FRAMES, cfgInFrame, faceletToModel, framedCandidates, inFrame, isTargetSolved, movesFromFrame, movesToFrame,
   homeFramed, homeFrames, solvedFrame, solveInFrames, type Framed,
 } from './frame.ts';
-import { followTurn, planRest, renameMove, reportedTurns, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from './notation.ts';
+import { countTurns, followTurn, planRest, renameMove, reportedTurns, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from './notation.ts';
 import { classifyRoute, isPairJoined, PATTERN_HOW, routeRoles, type MoveRole, type PatternName } from './patterns.ts';
 import { lessonSeedsFor, seedsFor } from './cases.ts';
 import { derivePhase, firstOpenLesson, lessonsFor, successCount, type LessonDef, type LessonPhase } from './lessons.ts';
@@ -1108,8 +1108,9 @@ function checkStepCompletion() {
       : framed?.moves ?? null;
     const optimal = optimalArr ?? [];
     // Your moves as your hands made them: STM, so a slice counts once like the
-    // ideal's (identical to HTM over the reported turns for every other step).
-    const used = mergeTurns(state.movesHeld).length;
+    // ideal's. For every other step it is the HTM count over the reported turns, as
+    // before slices (notation.ts countTurns: a run of one face combines, nothing else).
+    const used = countTurns(state.movesHeld);
     const caseLabel = classifyCase(gStart, s, optimal, solvedMask);
     state.lastResult = {
       step: s.label,
@@ -2843,7 +2844,7 @@ function buildStepMeter(s: StepDef | null, info: { frac: number; caption: string
   // answer. The empty track still renders, so the pane keeps its shape.
   const conceal = concealsProgress(s);
   const wrap = el('div', 'step-meter');
-  const used = mergeTurns(state.movesHeld).length; // STM, as grading counts
+  const used = countTurns(state.movesHeld); // STM, as grading counts
   const hd = el('div', 'dock-hd');
   hd.appendChild(el('span', '', s ? `Step · ${s.label}` : 'No step'));
   if (state.trainMode === 'timed') {

@@ -53,6 +53,11 @@
 //      of two or more moves that only turns the whole cube over, and still build
 //      the block. (Finding 8: `L r'`, `L r L2` and the like — wasted moves, counted,
 //      and the trigger of findings 3 and 5.)
+//   9. The move count (grading and the live meter): on outer turns it equals the
+//      old HTM count, which only combines a run of one face in a row — so R U U' R'
+//      counts 2, not 0 — and a slice counts once. (Finding 9: the new count
+//      cancelled nested take-backs on every trainer, while its comment said it was
+//      identical to the old one.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
@@ -64,7 +69,7 @@ import { routeInFrame } from '../src/human-solve.ts';
 import { FRAMES, framedCandidates, homeFramed, homeFrames, isTargetSolved, movesFromFrame, solveInFrames, type Framed } from '../src/frame.ts';
 import { ALL_FB, SLICE_PAIR_MS, bothBlocks, holdFor, isSlicePair, reholdAfterSlice, resolveSolver, walkTurn, type PrevTurn } from '../src/hold.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from '../src/placement.ts';
-import { followTurn, planRest, renameMove, restOf, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from '../src/notation.ts';
+import { countTurns, followTurn, planRest, renameMove, restOf, startFollow, toReported, unrename, walkReported, type Follow, type Plan } from '../src/notation.ts';
 import { rotatedFacelets, toDisplayMoves } from '../src/orient.ts';
 import { TRAINERS, type StepDef } from '../src/steps.ts';
 
@@ -603,6 +608,32 @@ for (let t = 0; t < 300; t++) {
   if (bad) { wasteful++; check(false, `first-block route ${inHands(route, 0, ALL_FB[0]).join(' ')}: \`${bad}\` (model names) only turns the cube over`); }
 }
 console.log(`8. first-block routes: ${wasteful} of ${fbRoutes} with a whole-cube-turn stretch`);
+
+// --- 9. the move count -------------------------------------------------------------------
+/** Oracle: main.ts htmCount / simplifyMoves, the count before the branch — a run of
+ *  one face in a row is one move (or none), nothing else combines. */
+function htmCount(ms: readonly string[]): number {
+  let n = 0;
+  for (let i = 0; i < ms.length;) {
+    const f = ms[i][0];
+    let q = 0;
+    while (i < ms.length && ms[i][0] === f) { q = (q + (ms[i].endsWith('2') ? 2 : ms[i].endsWith("'") ? 3 : 1)) % 4; i++; }
+    if (q) n++;
+  }
+  return n;
+}
+const COUNT_CASES: [string, number][] = [["R U U' R'", 2], ["U D U' D'", 4], ['R R', 1], ["R R'", 0], ['M M', 1], ["R U2 U2 R'", 2], ["M r M'", 3]];
+for (const [ms, want] of COUNT_CASES) check(countTurns(ms.split(' ')) === want, `count of ${ms}: ${countTurns(ms.split(' '))}, want ${want}`);
+let counted = 0;
+for (let t = 0; t < 2000; t++) {
+  const ms: string[] = [];
+  const n = 1 + ((rand() * 12) | 0);
+  // Few faces, so runs and take-backs are common.
+  while (ms.length < n) ms.push(['U', 'R', 'F'][(rand() * 3) | 0] + SUF[(rand() * 3) | 0]);
+  counted++;
+  check(countTurns(ms) === htmCount(ms), `count of ${ms.join(' ')}: ${countTurns(ms)}, the old count ${htmCount(ms)}`);
+}
+console.log(`9. move count: ${COUNT_CASES.length} cases, ${counted} random outer sequences against the old count`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);

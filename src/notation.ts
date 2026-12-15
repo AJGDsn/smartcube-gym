@@ -318,3 +318,24 @@ export function followTurn(f: Follow, cur: Cube3x3): { hand: number; finished: M
   f.done = w.done;
   return { hand: w.done ? f.hands[w.done - 1] : f.hand, finished };
 }
+
+// --- counting the moves you made ------------------------------------------------
+const quarters = (t: string) => (t.endsWith('2') ? 2 : t.endsWith("'") ? 3 : 1);
+const layerOf = (t: string) => t.replace(/['2]$/, '');
+/** Moves used, as grading and the live meter count them: each token one move (a
+ *  slice one move, STM), with a run of turns of one layer in a row combined (R R
+ *  reads R2, R R' nothing). Only a run: a turn that a cancellation uncovers is not
+ *  combined with the next, so a take-back still costs its moves — R U U' R' counts
+ *  2, exactly as the HTM count before slices did for every outer-turn step. (A
+ *  stack that kept cancelling counted it 0, on every trainer: review 2026-12-10,
+ *  finding 9. Whether a take-back undone in reverse should be free is Ian's call.) */
+export function countTurns(toks: readonly string[]): number {
+  let n = 0;
+  for (let i = 0; i < toks.length;) {
+    const layer = layerOf(toks[i]);
+    let q = 0;
+    for (; i < toks.length && layerOf(toks[i]) === layer; i++) q = (q + quarters(toks[i])) % 4;
+    if (q) n++;
+  }
+  return n;
+}
