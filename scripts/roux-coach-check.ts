@@ -17,6 +17,12 @@
 //      first-block walkthroughs followed exactly as the pane says must all finish.
 //      (Finding 3: the walk took the first matching position from the start, went
 //      back to it, and asked for the same moves for ever.)
+//   3. "Walk it through" with one slice or wide turn of the route made the wrong
+//      way (M' for M, r' for r), slowly or quickly, or a quick M of your own where
+//      the route wanted an outer turn; then doing exactly what the pane says. The
+//      picture must stay the cube in hand and the walkthrough must finish.
+//      (Finding 2: the re-plan kept the old hold, so every move after was named
+//      for the wrong hold and the walkthrough never finished.)
 //
 // Usage: npx tsx scripts/roux-coach-check.ts
 
@@ -26,7 +32,7 @@ import {
 } from '../src/engine-api.ts';
 import { routeInFrame } from '../src/human-solve.ts';
 import { FRAMES, framedCandidates, homeFramed, isTargetSolved, movesFromFrame, type Framed } from '../src/frame.ts';
-import { ALL_FB, bothBlocks, holdFor, resolveSolver } from '../src/hold.ts';
+import { ALL_FB, bothBlocks, holdFor, resolveSolver, walkTurn, type PrevTurn } from '../src/hold.ts';
 import { activeFramed, anchorFramed, canonicalIndexIn } from '../src/placement.ts';
 import { partialReports, toReported, walkReported } from '../src/notation.ts';
 import { rotatedFacelets, toDisplayMoves } from '../src/orient.ts';
@@ -192,7 +198,7 @@ for (let t = 0; t < 400; t++) {
 }
 // (b) First-block walkthroughs, the pane followed exactly (main.ts afterLearnMove).
 /** main.ts state.learn. */
-interface Learn { base: Cube3x3; moves: Move3x3[]; hand: number; turns: Move3x3[][]; hands: number[]; done: number }
+interface Learn { base: Cube3x3; moves: Move3x3[]; hand: number; turns: Move3x3[][]; hands: number[]; done: number; prev?: PrevTurn | null }
 /** main.ts makeLearnState: the route from the live cube, in the hand held now. */
 function makeLearn(l: Live): Learn | null {
   const moves = hintRoute(l);
@@ -200,13 +206,19 @@ function makeLearn(l: Live): Learn | null {
   const rep = toReported(moves, l.hand);
   return { base: l.cube, moves, hand: l.hand, turns: rep.turns, hands: rep.hands, done: 0 };
 }
-/** main.ts afterLearnMove, after one reported turn (status/annotations left out). */
-function afterLearnTurn(l: Live, learn: Learn): Learn {
-  const w = walkReported(learn.base, learn.turns, l.cube, learn.done);
-  if (w.deviated) return makeLearn(l) ?? learn;
-  learn.done = w.done;
-  l.hand = w.done ? learn.hands[w.done - 1] : learn.hand;
-  return learn;
+/** main.ts afterLearnMove, after reported turn `turn` landed at time `at` on the
+ *  cube that was `before` (status/annotations left out). */
+function afterLearnTurn(l: Live, learn: Learn, fb: Cube3x3Mask, turn: Move3x3, at: number, before: Cube3x3): Learn {
+  const prev = learn.prev ?? null;
+  const w = walkTurn(learn, l.cube, { fb, turn, at, prev });
+  learn.prev = { turn, at, hand: l.hand, before, off: !w.on };
+  if (w.on) { learn.done = w.done; l.hand = w.hand; return learn; }
+  if (w.wait) return learn;
+  if (w.hand != null) l.hand = w.hand;
+  const again = makeLearn(l);
+  if (!again) return learn;
+  again.prev = learn.prev;
+  return again;
 }
 let fbWalks = 0, fbWalksDone = 0, fbRebases = 0;
 for (let t = 0; t < 100; t++) {
@@ -218,16 +230,17 @@ for (let t = 0; t < 100; t++) {
   fbWalks++;
   const shown = learn.moves.join(' ');
   let inHand = applyMoves(start, holdFor(fb) as Move3x3[]);
-  let finished = false;
+  let finished = false, clock = 0;
   for (let k = 0; k < 40 && !finished; k++) {
     const d = inHands([learn.moves[learn.done]], learn.hand, fb)[0];
     const next = applyMove(inHand, d);
     const evs = reported(l.cube, toModel(next));
     inHand = next;
-    for (const ev of evs) {
-      const was: Learn = learn;
+    clock += 600;
+    for (const [j, ev] of evs.entries()) {
+      const was: Learn = learn, before = l.cube;
       l.cube = applyMove(l.cube, ev);
-      learn = afterLearnTurn(l, learn);
+      learn = afterLearnTurn(l, learn, fb, ev, clock + j * (t % 2 ? 20 : 300), before);
       if (learn !== was) fbRebases++;
     }
     finished = isTargetSolved(l.cube, FB_BLUE.canonicalMask);
@@ -236,6 +249,58 @@ for (let t = 0; t < 100; t++) {
   else check(false, `first-block walk ${t}: following ${shown} exactly never finishes`);
 }
 console.log(`2. walking routes: ${walkRoutes} routes (${walkSteps} reported turns); first-block walkthroughs ${fbWalksDone} of ${fbWalks} finished, ${fbRebases} re-plans`);
+
+// --- 3. walk it through, one slice or wide turn made the wrong way -------------------
+const HOW = ['wrong way slow', 'wrong way quick', 'own quick M'];
+let walks = 0, walksDone = 0, walkTurns = 0, wrongWay = 0, ownSlices = 0;
+for (let t = 0; t < 96; t++) {
+  const second = t % 2 === 1;
+  const fb = second ? ALL_FB[(t >> 1) % 4] : ALL_FB[0];
+  const s = second ? sbStep(fb) : FB_BLUE;
+  const start = second ? withFirstBlock(fb) : applyMoves(newSolved(), scramble(16));
+  if (!start) continue;
+  // Three ways to go wrong: a slice / wide turn of the route the wrong way round,
+  // slowly (only the route can tell) or quickly; or a quick M of your own where
+  // the route wanted an outer turn.
+  const kind = (t >> 1) % 3;
+  const l: Live = { s, start, cube: start, hand: 0, placementIdx: null };
+  let learn = makeLearn(l);
+  if (!learn) { check(false, `walk ${t}: no route`); continue; }
+  const at = kind === 2
+    ? learn.moves.findIndex((m) => 'UDLRFB'.includes(m[0]))
+    : learn.moves.findIndex((m) => !'UDLRFB'.includes(m[0]) && !m.endsWith('2'));
+  if (at < 0) continue;
+  walks++;
+  const what = `walk ${t} (${second ? 'second' : 'first'} block, ${HOW[kind]})`;
+  let inHand = applyMoves(start, holdFor(fb) as Move3x3[]);
+  let clock = 0, erred = false, finished = false;
+  for (let k = 0; k < 40 && !finished; k++) {
+    // The pane's next move, named in the hold the route was planned in.
+    let d = inHands([learn.moves[learn.done]], learn.hand, fb)[0];
+    if (!erred && learn.done === at) {
+      erred = true;
+      if (kind === 2) { d = 'M' as Move3x3; ownSlices++; } else { d = inv(d); wrongWay++; }
+    }
+    const next = applyMove(inHand, d);
+    const evs = reported(l.cube, toModel(next));
+    inHand = next;
+    clock += 600;
+    const gap = d[0] === 'M' && kind !== 0 ? 20 : 300;
+    for (const [j, ev] of evs.entries()) {
+      const before = l.cube;
+      l.cube = applyMove(l.cube, ev);
+      learn = afterLearnTurn(l, learn, fb, ev, clock + j * gap, before);
+    }
+    walkTurns++;
+    finished = isTargetSolved(l.cube, s.canonicalMask);
+    const ok = pictureOk(l.cube, l.hand, fb, inHand);
+    check(ok, `${what}: after ${d} the picture is not the cube in hand`);
+    if (!ok) break; // one mismatch per walk is enough
+  }
+  if (finished) walksDone++;
+  else check(false, `${what}: not finished after 40 turns`);
+}
+console.log(`3. walk it through, gone wrong: ${walksDone} of ${walks} finished (${wrongWay} slices/wide turns the wrong way, ${ownSlices} own quick M), ${walkTurns} turns`);
 
 console.log(`roux coach check — ${checks} checks`);
 console.log(`mismatches ${mismatches}`);

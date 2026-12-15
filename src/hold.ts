@@ -22,7 +22,7 @@ import { applyMove, applyMoves, faceletString, newSolved, type Cube3x3, type Cub
 import { MASK_123_LEFT, MASK_123_RIGHT, blockMaskFromRanges, side123Masks } from './blocks.ts';
 import { FRAMES, framesFor } from './frame.ts';
 import { FACE_COLOUR, rotateHighlight, rotatedFacelets, unrotateHighlight } from './orient.ts';
-import { heldMoveSet } from './notation.ts';
+import { heldMoveSet, isSlice, isWide, partialReports, toReported, walkReported } from './notation.ts';
 
 // Centre facelets in faceletString's layout (U, then the L F R B rows, then D).
 const L_C = 22, D_C = 49;
@@ -185,4 +185,79 @@ export function bothBlocks(fb: Cube3x3Mask): Cube3x3Mask {
     sbCache.set(fb, m);
   }
   return m;
+}
+
+// --- walking a route (main.ts "Walk it through") -------------------------------------
+/** A route being walked turn by turn (main.ts state.learn): its moves, named for the
+ *  model at `base`, how the cube reports them from hand frame `hand` (toReported),
+ *  and how many are done. */
+export interface Walk {
+  base: Cube3x3;
+  moves: readonly Move3x3[];
+  hand: number;
+  turns: readonly Move3x3[][];
+  hands: readonly number[];
+  done: number;
+}
+/** The turn before this one, for the timed slice pair: what it was, when it landed,
+ *  the hand frame and cube just before it, and whether it left the route. */
+export interface PrevTurn { turn: Move3x3; at: number; hand: number; before: Cube3x3; off: boolean }
+/** What one reported turn does to a walk.
+ *  - on: still on the route, `done` moves in; hold `hand` now.
+ *  - off: left the route; re-plan from here holding `hand` (null: the hold is
+ *    unchanged). `wait`: not yet — the turn is half of the route's own slice
+ *    turned another way, so the rest is still to come. */
+export type WalkStep = { on: true; done: number; hand: number } | { on: false; wait: boolean; hand: number | null };
+const AMOUNTS = ['', '2', "'"] as const;
+/** One reported turn has landed the cube on `cur` during a walk.
+ *
+ *  Off the route, the hold may still have changed, and a re-plan in the old hold
+ *  names every move after it for the wrong hands (review 2026-12-10, finding 2):
+ *   - the route's own slice or wide turn made another way (M' for M, r' for r): the
+ *     cube shows the same layer turned by another amount. Only the route can say an
+ *     L was an r, so this is read off the route, not the timing — slow slices too;
+ *   - a quick slice of your own where the route wanted something else: the two
+ *     halves land within SLICE_PAIR_MS, as in a normal solve (main.ts
+ *     updateHandFrame). Needs the turn before (`prev`) and the block the hands hold
+ *     (`fb`). When that turn had already left the route, the pair outranks the
+ *     route: the re-plan made after the first half may start with a half turn of
+ *     the second half's face, and the second half would read as a quarter of it. */
+export function walkTurn(
+  w: Walk, cur: Cube3x3, pair?: { fb: Cube3x3Mask; turn: Move3x3; at: number; prev: PrevTurn | null },
+): WalkStep {
+  const p = pair?.prev;
+  const quick = !!pair && !!p && pair.at - p.at <= SLICE_PAIR_MS && isSlicePair(p.turn, pair.turn, pair.fb);
+  const slice = () => {
+    const h = reholdAfterSlice(p!.before, cur, pair!.fb, p!.hand);
+    return h.slice ? h.frame : null;
+  };
+  const on = (r: { done: number }): WalkStep => ({ on: true, done: r.done, hand: r.done ? w.hands[r.done - 1] : w.hand });
+  const r = walkReported(w.base, w.turns, cur, w.done, false);
+  // Two halves 20 ms apart are a slice, unless they finish one of the route's own
+  // moves (its M). Read along the route they could pass for its next move begun
+  // (F then a quarter of f2) or its wide turn the wrong way (F then f' is F B').
+  if (quick && (p!.off || r.deviated || r.part)) {
+    const h = slice();
+    if (h != null) return { on: false, wait: false, hand: h };
+  }
+  if (!r.deviated) return on(r);
+  // The route's next move on its own layer, turned another way, before going back a
+  // move: half of M' (R' L) or a wrong-way wide turn can undo the move before.
+  const k = w.done, m = w.moves[k];
+  if (m && (isSlice(m) || isWide(m))) {
+    let at = w.base;
+    for (let i = 0; i < k; i++) at = applyMoves(at, w.turns[i] as Move3x3[]);
+    const want = cur.encode();
+    const others = AMOUNTS.map((x) => (m[0] + x) as Move3x3).filter((v) => v !== m)
+      .map((v) => toReported([...w.moves.slice(0, k), v], w.hand))
+      .map((rep) => ({ t: rep.turns[k], hand: rep.hands[k] }));
+    // All of another amount first: M' is also the first half of M2 (R' L read R' then L).
+    for (const o of others) if (applyMoves(at, o.t).encode() === want) return { on: false, wait: false, hand: o.hand };
+    for (const o of others) {
+      if (partialReports(o.t).some((q) => applyMoves(at, q).encode() === want)) return { on: false, wait: true, hand: null };
+    }
+  }
+  const b = walkReported(w.base, w.turns, cur, w.done);
+  if (!b.deviated) return on(b);
+  return { on: false, wait: false, hand: null };
 }

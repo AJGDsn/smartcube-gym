@@ -202,9 +202,10 @@ export function partialReports(turns: readonly Move3x3[]): Move3x3[][] {
  *  goes forward, then back: a route can pass through a position that looks like an
  *  earlier one — `L r'` and `L2 r2` only turn the whole cube over, and after `L2 r`
  *  (r reports as L) the cube looks half-way through the L2 — and the first match
- *  from the start would send you back to it, for ever (review 2026-12-10, finding 3). */
+ *  from the start would send you back to it, for ever (review 2026-12-10, finding 3).
+ *  `back` false: forward only (hold.ts walkTurn weighs going back against other readings). */
 export function walkReported(
-  base: Cube3x3, turns: readonly Move3x3[][], cur: Cube3x3, from = 0,
+  base: Cube3x3, turns: readonly Move3x3[][], cur: Cube3x3, from = 0, back = true,
 ): { done: number; deviated: boolean; part: boolean } {
   const target = cur.encode();
   const n = turns.length;
@@ -217,7 +218,7 @@ export function walkReported(
     if (exact(j)) return { done: j, deviated: false, part: false };
     if (j < n && mid(j)) return { done: j, deviated: false, part: true };
   }
-  for (let j = start - 1; j >= 0; j--) {
+  for (let j = back ? start - 1 : -1; j >= 0; j--) {
     if (mid(j)) return { done: j, deviated: false, part: true };
     if (exact(j)) return { done: j, deviated: false, part: false };
   }

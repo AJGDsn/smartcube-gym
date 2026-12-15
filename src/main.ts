@@ -234,7 +234,7 @@ import {
 } from './orient.ts';
 import {
   ALL_FB, CN_LABEL, CN_RUNGS, HOLDS, HOLD_ROTATION, SLICE_PAIR_MS, blockHoldLabel, bothBlocks, holdFor, isSlicePair, reholdAfterSlice, rungBlocks,
-  type CnRung, type Hold, resolveSolver } from './hold.ts';
+  type CnRung, type Hold, type PrevTurn, resolveSolver, walkTurn } from './hold.ts';
 import { CubeManager, clearSavedMacs, getSavedMacs } from './bluetooth.ts';
 
 type Mode = 'scramble' | 'solve';
@@ -330,8 +330,10 @@ interface State {
     hand: number;
     turns: Move3x3[][];
     hands: number[];
-    /** Route moves done so far: where the walk looks for the cube first. */
+    /** Route moves done so far: where the walk looks for the cube first. And the
+     *  turn before this one, for a quick slice of your own (hold.ts walkTurn). */
     done: number;
+    prev?: PrevTurn | null;
     seg?: { name: PatternName | null; from: number; to: number }[];
     roles?: MoveRole[];
     rebased?: boolean;
@@ -835,7 +837,7 @@ function step(move: Move3x3) {
   state.history.push(move);
   state.assist = survivingAssist();
   const wasSolving = state.mode === 'solve';
-  if (state.learn) { afterLearnMove(); return; } // the walk follows the route's own slices
+  if (state.learn) { afterLearnMove(move); return; } // the walk follows the route's own slices
   if (state.mode === 'solve') {
     // Free-EO stays axis-agnostic through the solve: detect reads the axis off the
     // finished state; gb/ro already pinned it at scramble time. No per-move axis work.
@@ -875,9 +877,13 @@ function followRoute() {
   f.since = state.movesShown.length;
 }
 
-function afterLearnMove() {
+function afterLearnMove(move: Move3x3) {
   const s = currentStep();
   if (!s) return;
+  const learn = state.learn!;
+  const now = Date.now();
+  const prev = learn.prev ?? null;
+  const turn = { turn: move, at: now, hand: state.handFrame ?? 0, before: applyMove(state.cube, invertTurns([move])[0]) };
   // Completed the guided ideal — the step is solved (no score; it was a walkthrough).
   if (stepSolved(s)) {
     state.learn = null;
@@ -901,13 +907,21 @@ function afterLearnMove() {
   }
   // Still solving: if the cube has wandered off the shown route — a wrong turn, be
   // it the wrong face OR the wrong direction on the right face — re-plan from here
-  // so the moves on screen lead home from where the cube actually is.
-  const learn = state.learn!;
-  const walk = walkReported(learn.base, learn.turns, state.cube, learn.done);
-  if (walk.deviated) { rebaseWalkthrough(s); return; }
-  learn.done = walk.done;
-  // The route's own slices and wide turns re-hold the picture as you make them.
-  state.handFrame = walk.done ? learn.hands[walk.done - 1] : learn.hand;
+  // so the moves on screen lead home from where the cube actually is. A slice or
+  // wide turn made the wrong way, or a quick slice of your own, still re-held the
+  // cube: re-plan in the new hold (hold.ts walkTurn), and wait for the second half
+  // of a slice before re-planning.
+  const w = walkTurn(learn, state.cube, is123(s) ? { fb: handBlock(s), turn: move, at: now, prev } : undefined);
+  learn.prev = { ...turn, off: !w.on };
+  if (w.on) {
+    // The route's own slices and wide turns re-hold the picture as you make them.
+    learn.done = w.done;
+    state.handFrame = w.hand;
+    return;
+  }
+  if (w.wait) return;
+  if (w.hand != null) state.handFrame = w.hand;
+  rebaseWalkthrough(s);
 }
 
 function afterChange() {
@@ -1548,6 +1562,7 @@ function beginLearnWalkthrough() {
 function rebaseWalkthrough(s: StepDef) {
   const learn = makeLearnState(state.cube, s, true);
   if (!learn) return; // solver found nothing from here — keep the old route, don't blank it
+  learn.prev = state.learn?.prev; // the turn that left the route may be half of a slice
   state.learn = learn;
   state.status = 'Off the route — here is the way home from where the cube is now.';
 }
