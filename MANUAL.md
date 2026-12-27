@@ -212,13 +212,19 @@ the one thing **Hint** charges a rung for. The number lands in the review as
 - **2×2×3** — build a 2×2×3 anywhere, any route.
 - **2×2 → 2×2×3** — the scramble pre-builds a 2×2×2; extend it.
 - **1×2×3 L** — a Roux/LEOR first block; which blocks count is set in Settings ›
-  Roux 1×2×3 · first blocks (default: white bottom, blue left).
-- **1×2×3 R (L solved)** — the Roux second block, left block pre-built.
+  Roux 1×2×3 · first blocks (default: white bottom, blue left). Hints, routes
+  and the ideal use the moves a Roux solver makes: outer turns plus **M** and
+  **r**.
+- **1×2×3 R (L solved)** — the Roux second block, left block pre-built. Hints,
+  routes and the ideal use only **R, r, U and M**, so they never disturb the
+  first block.
 
 ## Training modes
 
 - **Efficiency** — the default. Your move count (in HTM: a physical double turn
   counts as one) against the solver's ideal for the position you actually had.
+  On the Roux 1×2×3 trainers both sides count in STM: an **M** or an **r** is one
+  move, for you and for the ideal.
 - **Timed** — a timer runs from your first solve move to completion, with
   moves and TPS in the review. Same detection, different emphasis.
 
@@ -230,8 +236,17 @@ named the way you were holding the cube when you made it — so with yellow on t
 turning the white face reads as **D** — and quarter turns the cube reports one at a
 time are written the usual way (R R reads **R2**). On the Roux 1×2×3 trainers an
 **M** you turn reads as **M**, not the R L′ the cube actually sends, and the moves
-after it are named as your hands now see the cube. (A wide **r** still reads as the
-L it is reported as.)
+after it are named as your hands now see the cube.
+
+A wide **r** is harder: the cube reports it exactly like an L. So the app reads an
+r as an r when it is **on a route it showed you** — a hint's next move, Show the
+route, or a walkthrough — and you make it. The app follows only the moves that are
+on screen: the one move of a **More help** hint, or the whole list after **Show the
+route**, where it keeps your place until you turn off it, so an r halfway down the
+list still reads as r, and so does a slow M. A quick M of your own still reads as M
+while a route is showing. An r you make on your own, with no route on screen, reads
+as the L it is reported as, and the hint names are then a slice turn off until you
+undo it.
 
 ## Help while solving
 
@@ -251,7 +266,10 @@ first turn: one move later, they are simply wrong.
    onto the centre") and points at the piece to focus on; on EO steps it
    highlights the bad edges and states the count.
 2. **More help** — exactly one move. (If there was no single piece to point at,
-   Hint gives you this directly and the ladder skips a rung.)
+   Hint gives you this directly and the ladder skips a rung.) On block steps,
+   pressing it turn after turn continues **one route** for as long as your cube
+   stays on it, rather than planning afresh each time; turn off it and the next
+   press plans from where you are.
 3. **Show the route** — the full teaching route for this step. Kept separate
    rather than being the third press, so you can always get the answer in one
    click when you know you are stuck. On a Foundations lesson the button says
@@ -261,7 +279,10 @@ first turn: one move later, they are simply wrong.
    always uses the true optimal, so the gap stays honest.
 4. **Walk it through** — hands your cube back to the step start (with the
    return sequence tracked like a scramble), then guides the ideal move by
-   move: green done, blue next, red wrong turn. On block steps the route is
+   move: green done, blue next, red wrong turn. A wrong turn re-plans from where
+   the cube is — and on the Roux 1×2×3 trainers that includes the route's M or r
+   made the wrong way, which re-plans in the hold your hands are now in. On block
+   steps the route is
    **annotated**: moves are grouped into boxes by the named technique they
    perform (the live box is highlighted, with the pattern's one-line "how"
    underneath), and the next-move caption says what the move is *doing* —
@@ -365,9 +386,8 @@ review — mid-solve they're just moves.
   bottom-left, named by the block's own colours ("hold white-bottom / blue-left").
   The second-block drill pre-builds one of the rung's first blocks at random.
   After an **M** (M′, M2) the view and the hint names follow your hands — the app
-  spots a slice from its two halves arriving together. A wide **r** is not spotted
-  yet (it is reported exactly like an L), so after an r the hint names are a slice
-  turn off until you undo it.
+  spots a slice from its two halves arriving together. A wide **r** is spotted only
+  on a route the app showed you (see *What the app thinks you turned*).
 - **Full EO · side axis** — Detect (default: solve either side, the app reads
   which off the finished cube), or pin Blue front / Red front to drill one axis
   deliberately.
