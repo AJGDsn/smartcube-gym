@@ -240,11 +240,13 @@ after it are named as your hands now see the cube.
 
 A wide **r** is harder: the cube reports it exactly like an L. So the app reads an
 r as an r when it is **on a route it showed you** — a hint's next move, Show the
-route, or a walkthrough — and you make it. Following a shown route, the app keeps
-your place in it until you turn off it, so an r halfway down the list still reads
-as r, and so does a slow M. An r you make on your own, with no route on screen,
-reads as the L it is reported as, and the hint names are then a slice turn off
-until you undo it.
+route, or a walkthrough — and you make it. The app follows only the moves that are
+on screen: the one move of a **More help** hint, or the whole list after **Show the
+route**, where it keeps your place until you turn off it, so an r halfway down the
+list still reads as r, and so does a slow M. A quick M of your own still reads as M
+while a route is showing. An r you make on your own, with no route on screen, reads
+as the L it is reported as, and the hint names are then a slice turn off until you
+undo it.
 
 ## Help while solving
 
@@ -264,7 +266,10 @@ first turn: one move later, they are simply wrong.
    onto the centre") and points at the piece to focus on; on EO steps it
    highlights the bad edges and states the count.
 2. **More help** — exactly one move. (If there was no single piece to point at,
-   Hint gives you this directly and the ladder skips a rung.)
+   Hint gives you this directly and the ladder skips a rung.) On block steps,
+   pressing it turn after turn continues **one route** for as long as your cube
+   stays on it, rather than planning afresh each time; turn off it and the next
+   press plans from where you are.
 3. **Show the route** — the full teaching route for this step. Kept separate
    rather than being the third press, so you can always get the answer in one
    click when you know you are stuck. On a Foundations lesson the button says
@@ -274,7 +279,10 @@ first turn: one move later, they are simply wrong.
    always uses the true optimal, so the gap stays honest.
 4. **Walk it through** — hands your cube back to the step start (with the
    return sequence tracked like a scramble), then guides the ideal move by
-   move: green done, blue next, red wrong turn. On block steps the route is
+   move: green done, blue next, red wrong turn. A wrong turn re-plans from where
+   the cube is — and on the Roux 1×2×3 trainers that includes the route's M or r
+   made the wrong way, which re-plans in the hold your hands are now in. On block
+   steps the route is
    **annotated**: moves are grouped into boxes by the named technique they
    perform (the live box is highlighted, with the pattern's one-line "how"
    underneath), and the next-move caption says what the move is *doing* —

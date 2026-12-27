@@ -781,9 +781,11 @@ Following the flowchart's pick vs the best approach: mean +0.62; as good in 55%,
   counts drop and the ranking between approaches may shift (line + line in particular
   is a u2 / r-heavy approach). Rerun after Phase 1.
 
-## Done (2026-11-26) — Phase 1: routes that move like Roux (branch `roux/moves`)
-Ian: "Start phase 1". Branch only — not merged, pushed or deployed. **Needs a cube in
-hand before merging** (hand tracking; the test list is at the end).
+## Done (2026-11-26) — Phase 1: routes that move like Roux (merged to `main` 2026-12-27)
+Ian: "Start phase 1". Built on branch `roux/moves` (`ad7a191`), reviewed 2026-12-10,
+fixed on `roux/moves-fixes` 2026-12-15 (next section), and merged to `main` on
+2026-12-27 after Ian's cube-in-hand test: "All four passed" (the test list at the end
+of this section).
 
 - **`src/notation.ts` — one vocabulary between routes and the cube.** Every translation
   between positional turns (what the hands do: R, M, r, named by position) and
@@ -885,7 +887,55 @@ hand before merging** (hand tracking; the test list is at the end).
   next hint should be R/r/U/M. (2) Show the route on b123R and follow it all the way,
   slices at your normal speed — the list should match the route move for move. (3) An
   r on your own (no route shown) will read as L — expected. (4) Walk it through on a
-  route with an M or r.
+  route with an M or r. **Result (Ian, 2026-12-27): all four passed.**
+
+## Done (2026-12-10/15) — Phase 1 reviewed, nine bugs fixed (merged to `main` 2026-12-27)
+An independent bug review of `roux/moves` before it went live (Ian's go-ahead,
+2026-12-09), then one commit per finding on `roux/moves-fixes` (`775f3a2`…`ff105ce`).
+The review ran a scratch copy of the real `main.ts` under Node against a simulated
+cube that moves its centres on slices and reports only what a smart cube reports.
+**Everything here was found and fixed on a simulated cube; Bluetooth timing is still
+only as proven as the cube-in-hand test above.**
+
+| # | What went wrong | Fix | Before → after |
+|---|---|---|---|
+| 1 | Second block: "Next move" gave up one turn from the end (the coaching frame could switch to one where R r U M can never finish) | `frame.ts homeFramed`: coach only where the first block is home (`775f3a2`) | 20 of 40 solves gave up → 40 of 40 finish |
+| 2 | Walk it through: a slice or wide turn made the wrong way lost the hold, and the walk could not be finished | `hold.ts walkTurn` (`6f5b73b`) | 2 of 77 finish → 77 of 77 |
+| 3 | Walk it through looped on some first-block routes, every turn right | `notation.ts walkReported` looks from where you were last seen, forward first (`3d5b16e`) | 98 of 100 finish → 100 of 100 |
+| 4 | "Next move" pressed turn after turn went back and forth (**also on the old live site, and worse: 58 of 80**) | Hints come from one remembered route while the cube stays on it (`planRest`/`restOf`, `e21b7af`). **Every block trainer, not only Roux** | 65 of 80 finish → 80 of 80 |
+| 5 | Following "Show the route" could turn the picture the wrong way and miscount | `followTurn` walks from the follow's own position (`dcc74b4`) | 216 of 240 → 240 of 240 |
+| 6 | After a "Next move" hint the hidden rest of the route misread your own turn | Only the moves on screen are followed; a quick slice hands its first half back to the timed pairing (`bf6e270`) | 54 of 82 → 82 of 82 |
+| 7 | Second-block solver tables: ~47 MB per first block, never freed (~1 GB at "Any block") | `frame.ts homeFrames`: whole-solve searches look only where the first block is home (`32691a6`). **Reduced, not removed** — tables are still kept until the page closes | 5 tables per first block → 2; 47.1 MB → 5.5 MB |
+| 8 | Some first-block routes held two or three moves that only turn the whole cube over (`L r'`) | `notation.ts dropRotations`, used by `human-solve.ts routeInFrame` (`f1138cc`) | 7 of 300 routes → 0 |
+| 9 | The move count had changed for every trainer (R U U′ R′ counted 0, not 2) | `notation.ts countTurns`: the old count restored; a slice still counts 1 (`ff105ce`) | 159 mismatches against the old count → 0 |
+
+- **Guard:** `scripts/roux-coach-check.ts`, in `npm run check` (about 70 s), one
+  section per finding. Where it can it calls the app's own code — which is why
+  `routeInFrame`, `homeFramed`, `homeFrames`, `walkTurn`, `planRest`/`restOf`,
+  `dropRotations` and `countTurns` moved out of `main.ts` into modules. What is left in
+  `main.ts` (follow and hold bookkeeping, the walkthrough re-plan, the hint loop) is
+  **replayed** in the harness, as in `hold-check.ts`.
+- **Trap (why the first harness missed all nine):** a harness that replays its own
+  copy of `main.ts` logic proves the copy. `hold-check.ts` followed 24 routes in one
+  turning style and never ran a walkthrough or a hint loop. **If the follow/hold/
+  walkthrough code in `main.ts` changes, change the replay in `hold-check.ts` and
+  `roux-coach-check.ts` with it** — or better, move the logic into a module first.
+- **Not fixed (known limit):** an r made with no route on screen reads as L. On the
+  second-block drill that costs more than it sounds, because r is a quarter of its moves.
+- **Open, for Ian:**
+  - Three further cube-in-hand checks the fixes ask for, not yet reported: (a) in Walk
+    it through, turn the route's M or r the wrong way — it should re-plan in the right
+    hold; (b) after a "Next move" hint, turn a quick M of your own — it should list as
+    M; (c) how far apart the two halves of a real slice arrive (fixes 2 and 6 lean on
+    the 150 ms window, `SLICE_PAIR_MS`).
+  - The move count (9): the old count is restored, so a take-back undone in reverse
+    still costs its moves. Net moves instead? Change `countTurns` and section 9.
+  - Fix 4 changes "Next move" on the 2×2×2 and 2×2×3 trainers too. Limit it to Roux?
+  - Fix 8 shortens about 2% of first-block routes by two or three moves; the comfort
+    ranking was not re-run on them.
+  - Memory (7) was measured under Node only; "Any block" is untried on an iPad.
+- The full review and fix reports (`docs/review-roux-moves-2026-12-10.md`,
+  `docs/fixes-roux-moves-2026-12-15.md`) are on the Mac, untracked — not in the repo.
 
 ## Plan of action (2026-11-05) — Roux moves, the first-block course, and an optional AI coach
 Ian asked to revisit AI coaching (removed in `6090c39`, "Remove the AI coaching hook";
@@ -925,7 +975,7 @@ the key in localStorage) and for one plan covering everything outstanding.
 - The 2×2×2 that wasn't recognised: did the screen show the block finished?
 - Colour-neutrality rungs: cumulative (as built), or each practised on its own?
 
-### Phase 1 — routes that move like Roux (prerequisite 3) — BUILT 2026-11-26 on `roux/moves` (see Done)
+### Phase 1 — routes that move like Roux (prerequisite 3) — BUILT 2026-11-26, reviewed and fixed, merged 2026-12-27 (see Done)
 1. A Roux move set for the 1×2×3 family (outer turns + M + r; SB drill U R r M).
    Check pruning cost at the current depths. `src/engine/` stays untouched.
 2. Count in STM for this family: ideal, course bands, grading, so your M costs one move.
